@@ -1,0 +1,76 @@
+# Godus
+
+A WebGPU experiment in creating explorable worlds on a student budget. Walk past a landmark, change the weather or gravity in words, fly through a floating ring, and return to the same saved landscape.
+
+[Open the training notebook in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/Godus.ipynb) · [Kaggle-compatible notebook](research/Godus.ipynb) · [Architecture and measurements](research/REPORT.md)
+
+![Concept art for The Rift](public/art/rift.png)
+
+*Gallery art is an illustration of each destination. The playable world uses real-time stylized geometry. The original Godus research target is a Genie 3-like experience. This release is an experimental hybrid renderer and world simulator.*
+
+## Play locally
+
+Use Node 24 and a recent browser with hardware acceleration. WebGPU requires localhost or HTTPS. Three.js can fall back to WebGL 2.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in the mountains at sunset*. The dice suggest prompts. The local generator interprets a limited vocabulary and uses the full prompt as a deterministic layout seed. The live deployment can also use a language model and conditional image generation.
+
+| Control | Action |
+| --- | --- |
+| Drag or double-click | Look around or capture the mouse. Escape releases it. |
+| WASD or touch joystick | Walk. Hold Shift to sprint. |
+| F or feather | Toggle flight. Use Space and Q to ascend and descend. |
+| E or hand | Throw a stone. Within 10 meters of the landmark, shatter it. |
+| Enter | Type a world event. Try “Flood the valley”, “Reverse gravity”, “Rebuild”, “बारिश करो” or “রাত হোক”. |
+| Scan | Enable or hide 3D detail. First use downloads roughly 55–65 MB. |
+| Pulse | See render backend, resolution, recent frame times, location, edits and confirmed samples. |
+| Back arrow | Save to My worlds on this device. Clearing site storage erases those saves. |
+
+**Local mode** works without an account. The optional scan reads the renderer's own RGB and depth buffers, estimates relative depth, repairs selected regions, and adds a layer of splats. Local scans cannot invent new semantic content. **Cloud mode** sends the prompt, layout and reference views to the Worker. It requests novel imagery for custom worlds. The three featured worlds always start locally. Live inference pauses after eight stored views per world or on service failure. Terrain continues to stream. Disabling a scan stops scheduling new views. Already submitted requests may consume quota.
+
+## Build and verify
+
+```sh
+npm test
+npm run bench
+npm run build
+npm run check:worker
+npx playwright install chromium
+npm run e2e
+```
+
+Set CHROMIUM_PATH to use a system Chromium. Playwright exercises a software WebGPU adapter for functional checks. Use a real device to measure interactive speed. The prebuild step splits the ONNX Runtime Web binary and FP32 model into chunks smaller than 5 MiB so that the static site also fits Cloudflare preview limits.
+
+## Deploy on Cloudflare
+
+The same Worker serves the Vite build and same-origin APIs. A permanent account with Workers AI, Workers Static Assets and a SQLite Durable Object is required for the full live configuration. Use the Workers Free plan to avoid overages.
+
+1. Authenticate with `npx wrangler login`. Run `npm run deploy` to create the Worker and its budget object. This first deployment leaves AI access closed.
+2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/) for the deployed hostname. Set TURNSTILE_SECRET with `npx wrangler secret put TURNSTILE_SECRET --env=""`. Run `npx wrangler deploy --env="" --var "TURNSTILE_SITE:YOUR_PUBLIC_SITE_KEY"` from the built repository. Preserve the site key on future deploys.
+3. Check `/api/config` for live mode, then create a custom world. The first scan should progress from a pending view to a count of repaired pixels. Check the Worker logs and AI dashboard for model availability, latency and actual consumption. A missing credential or provider failure keeps local play available.
+
+For GitHub Actions, set the production environment secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and TURNSTILE_SECRET, and the production variable TURNSTILE_SITE. Run the manual deployment workflow on main. Normal pushes run tests. The token must have access to deploy the Worker, bind Workers AI and create its Durable Object.
+
+The preview configuration intentionally omits the AI binding. Temporary accounts support a subset of products and must be claimed within an hour. A complete Cloudflare deployment requires re-deploying the production configuration.
+
+### Requests and budget
+
+| Route | Contract |
+| --- | --- |
+| GET /api/config | Availability and public Turnstile key |
+| POST /api/verify | Turnstile proof for a short-lived visitor ticket |
+| POST /api/world | Prompt to validated world design |
+| POST /api/event | Prompt and design to a restricted set of edits |
+| POST /api/generate | Prompt, design, seed, anchor ID and base64 guide plus optional reference to base64 image |
+
+Requests use same-origin JSON and visitor tickets. Generated text can only supply schema-checked data. State stays in IndexedDB. The Worker stores a daily budget counter, pseudonymous IP identifier and short-lived ticket per visitor. No provider credential is shipped to the client. Dynamic inference uses [Gemma 4](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) and [FLUX.2 Klein 4B](https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/).
+
+The budget is a conservative estimate. A 512² output and two 512² inputs currently cost about 36.79 neurons. The ledger reserves 44 per image and 65 per Director call before inference. It stops at 960 reserved units per visitor IP and 9,000 total per UTC day. It cannot observe usage elsewhere on the account or enforce provider prices. The provider's Free tier is the billing backstop. Check [current pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) before enabling a paid plan.
+
+## Credits
+
+Original concept by Saptarshi Halder. The three gallery illustrations were generated for this project. The included repair weights were trained with the accompanying synthetic generator. Browser inference uses ONNX Runtime Web and a pinned [Depth Anything V2 Small ONNX conversion](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d) fetched from Hugging Face on demand. The depth model is Apache 2.0. Third-party packages and hosted AI services retain their own licenses and terms.

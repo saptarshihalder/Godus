@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101816" />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="preload" href="/art/rift.png" as="image" />
+    <title>Godus — Explore living worlds</title>
+  </head>
+  <body>
+    <main>
+      <section id="home" aria-label="World gallery">
+        <div id="covers"></div>
+        <div class="scrim"></div>
+        <div class="feature">
+          <div>
+            <div class="label"><span class="star">✦</span> Featured world</div>
+            <h1 id="title">The Rift</h1>
+            <div class="row">
+              <button class="primary" id="explore"><i data-i="Play"></i>Explore world</button>
+              <button class="circle" id="prev" aria-label="Previous world">
+                <i data-i="ChevronLeft"></i>
+              </button>
+              <button class="circle" id="next" aria-label="Next world">
+                <i data-i="ChevronRight"></i>
+              </button>
+            </div>
+          </div>
+          <div id="thumbs" class="row"></div>
+        </div>
+      </section>
+      <section id="game" hidden>
+        <div id="viewport"></div>
+        <div id="aim"></div>
+        <div id="tools" class="row">
+          <button class="circle" id="exit" title="Save and return to worlds" aria-label="Exit world">
+            <i data-i="ArrowLeft"></i>
+          </button>
+          <div><strong id="worldName"></strong><span id="status"></span></div>
+        </div>
+        <div id="gameControls" class="row">
+          <button id="flight" class="pill" title="Toggle flight (F)">
+            <i data-i="Feather"></i><span>Fly</span>
+          </button>
+          <button class="circle" id="interact" title="Interact or throw (E)" aria-label="Interact">
+            <i data-i="Hand"></i>
+          </button>
+          <button
+            class="circle"
+            id="scan"
+            aria-label="Neural detail"
+            title="Neural detail · download models and reconstruct up to 8 views"
+          >
+            <i data-i="ScanLine"></i>
+          </button>
+          <button class="circle" id="perf" title="Diagnostics" aria-label="Diagnostics">
+            <i data-i="Activity"></i>
+          </button>
+        </div>
+        <pre id="stats" hidden></pre>
+        <div id="stick" aria-label="Joystick"><b></b></div>
+        <div id="vertical">
+          <button class="circle" id="up" aria-label="Up"><i data-i="ChevronUp"></i></button
+          ><button class="circle" id="down" aria-label="Down"><i data-i="ChevronDown"></i></button>
+        </div>
+        <div id="hint">
+          Drag to look &nbsp; · &nbsp; WASD to move &nbsp; · &nbsp; F to fly &nbsp; · &nbsp; E to
+          interact
+        </div>
+      </section>
+      <header>
+        <div id="logo"><img src="/mark.svg" alt="" />Godus</div>
+        <nav class="row">
+          <button class="pill" id="library"><i data-i="Layers"></i>My worlds</button>
+          <button class="circle" id="audio" aria-label="Enable sound" title="Ambient sound">
+            <i data-i="VolumeX"></i>
+          </button>
+          <button class="circle" id="help" aria-label="Controls and help" title="Help">
+            <i data-i="CircleHelp"></i>
+          </button>
+        </nav>
+      </header>
+      <form id="composer">
+        <i data-i="Sparkles"></i>
+        <input
+          id="prompt"
+          maxlength="400"
+          aria-label="Describe your world"
+          autocomplete="off"
+          placeholder="Describe a world you want to explore…"
+        />
+        <button type="button" id="shuffle" title="Surprise me" aria-label="Surprise me">
+          <i data-i="Dices"></i>
+        </button>
+        <button class="primary" id="send" aria-label="Create world">
+          <span>Create</span><i data-i="ArrowUpRight"></i>
+        </button>
+      </form>
+      <div id="notice" role="status" hidden></div>
+      <div id="busy" hidden>
+        <div class="spinner"></div>
+        <div id="task"></div>
+        <button class="pill" id="cancel">Cancel</button>
+      </div>
+    </main>
+    <dialog id="panel">
+      <button id="close" class="circle" aria-label="Close"><i data-i="X"></i></button>
+      <h2 id="panelTitle"></h2>
+      <div id="content"></div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

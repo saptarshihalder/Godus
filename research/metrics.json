@@ -1,0 +1,12 @@
+{
+  "device": "cpu",
+  "steps": 1200,
+  "parameters": 2125845,
+  "batch": 3,
+  "frames": 3,
+  "validation_clips": 48,
+  "masked_mae_baseline": 0.04539100453257561,
+  "masked_mae_repaired": 0.029623260721564293,
+  "masked_depth_mae": 0.03405680134892464,
+  "temporal_mae": 0.0015132386470213532
+}

@@ -1,0 +1,379 @@
+import './style.css'
+import {
+  createElement,
+  Play,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  VolumeX,
+  Volume2,
+  CircleHelp,
+  ArrowLeft,
+  Feather,
+  Hand,
+  ScanLine,
+  Activity,
+  ChevronUp,
+  ChevronDown,
+  Sparkles,
+  Dices,
+  ArrowUpRight,
+  X,
+  Trash2,
+} from 'lucide'
+import { featured, makeWorld, offlineDesign, parseEdit, type World } from './model'
+import { list, remove } from './storage'
+import { detect, plan, direct } from './api'
+import type { Game } from './world/runtime'
+
+const icons = {
+  Play,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  VolumeX,
+  CircleHelp,
+  ArrowLeft,
+  Feather,
+  Hand,
+  ScanLine,
+  Activity,
+  ChevronUp,
+  ChevronDown,
+  Sparkles,
+  Dices,
+  ArrowUpRight,
+  X,
+}
+document
+  .querySelectorAll<HTMLElement>('[data-i]')
+  .forEach((el) => el.replaceWith(createElement(icons[el.dataset.i as keyof typeof icons])))
+const $ = (id: string) => document.getElementById(id)!
+const prompt = $('prompt') as HTMLInputElement,
+  panel = $('panel') as HTMLDialogElement
+const online = detect()
+let index = 0,
+  game: Game | undefined,
+  launch: AbortController | undefined,
+  timer = 0,
+  hintTimer = 0,
+  shuffle = 0,
+  editing = false
+function message(msg: string) {
+  clearTimeout(timer)
+  $('notice').textContent = msg
+  $('notice').hidden = false
+  timer = window.setTimeout(() => ($('notice').hidden = true), 4300)
+}
+function select(i: number) {
+  index = (i + featured.length) % featured.length
+  $('title').textContent = featured[index].design.name
+  Array.from($('thumbs').children).forEach((el, j) => {
+    el.setAttribute('aria-pressed', String(index === j))
+    $('covers').children[j].classList.toggle('on', index === j)
+  })
+}
+featured.forEach(({ design }, i) => {
+  const cover = document.createElement('div'),
+    b = document.createElement('button'),
+    n = document.createElement('span')
+  cover.className = 'cover'
+  b.className = 'thumb'
+  cover.style.backgroundImage = b.style.backgroundImage = 'url("/art/' + design.biome + '.png")'
+  n.textContent = '0' + (i + 1)
+  b.append(n)
+  b.title = design.name
+  b.setAttribute('aria-label', design.name)
+  b.onclick = () => select(i)
+  $('covers').append(cover)
+  $('thumbs').append(b)
+})
+select(0)
+$('prev').onclick = () => select(index - 1)
+$('next').onclick = () => select(index + 1)
+window.addEventListener('keydown', (e) => {
+  if (game || launch || panel.open || document.activeElement === prompt) return
+  if (e.key === 'ArrowLeft') select(index - 1)
+  if (e.key === 'ArrowRight') select(index + 1)
+})
+function screen(playing: boolean) {
+  document.body.classList.toggle('play', playing)
+  $('home').hidden = playing
+  $('game').hidden = !playing
+  $('send').setAttribute('aria-label', playing ? 'Change world' : 'Create world')
+  $('send').querySelector('span')!.textContent = playing ? 'Apply' : 'Create'
+  $('shuffle').title = playing ? 'Suggest a change' : 'Surprise me'
+  prompt.value = ''
+  prompt.placeholder = playing
+    ? 'Change this world…'
+    : innerWidth < 600
+      ? 'Describe a world…'
+      : 'Describe a world you want to explore…'
+  prompt.setAttribute('aria-label', playing ? 'Change this world' : 'Describe your world')
+  $('stats').hidden = true
+}
+screen(false)
+function setFly(f: boolean) {
+  $('flight').classList.toggle('active', f)
+  $('flight').querySelector('span')!.textContent = f ? 'Walk' : 'Fly'
+}
+async function enter(load: (signal: AbortSignal) => Promise<World>) {
+  if (launch) return
+  panel.close()
+  prompt.blur()
+  $('notice').hidden = true
+  const controller = (launch = new AbortController())
+  $('busy').hidden = false
+  $('task').textContent = 'Imagining your world…'
+  let instance: Game | undefined
+  try {
+    const [world, { Game }] = await Promise.all([load(controller.signal), import('./world/runtime')])
+    if (controller.signal.aborted) return
+    $('task').textContent = 'Building terrain…'
+    instance = new Game(world, {
+      message,
+      fly: setFly,
+      status: (text) => ($('status').textContent = text),
+    })
+    await instance.init()
+    if (controller.signal.aborted) {
+      instance.stop()
+      return
+    }
+    game = instance
+    $('scan').classList.toggle('active', world.ai)
+    $('scan').setAttribute('aria-pressed', String(world.ai))
+    screen(true)
+    $('worldName').textContent = world.design.name
+    $('status').textContent =
+      (game.gpu ? 'WebGPU' : 'WebGL 2') + ' · ' + (world.ai ? 'Generating views' : 'Local world')
+    $('hint').hidden = false
+    clearTimeout(hintTimer)
+    hintTimer = window.setTimeout(() => ($('hint').hidden = true), 7200)
+    void game.persist()
+  } catch (e) {
+    instance?.stop()
+    if (!controller.signal.aborted) {
+      console.error(e)
+      message('Unable to start 3D. Enable hardware acceleration and try again.')
+    }
+  } finally {
+    if (controller === launch) {
+      launch = undefined
+      $('busy').hidden = true
+    }
+  }
+}
+$('cancel').onclick = () => {
+  launch?.abort()
+  launch = undefined
+  $('busy').hidden = true
+}
+$('explore').onclick = () => enter(async () => makeWorld(featured[index].prompt, featured[index].design))
+$('exit').onclick = () => {
+  if (!game) return
+  const old = game
+  game = undefined
+  old.stop()
+  screen(false)
+  old.persist().then((ok) => {
+    if (ok) message('Returned to gallery · Saved in My worlds')
+  })
+}
+$('flight').onclick = () => game?.toggleFly()
+$('interact').onclick = () => game?.interact()
+$('scan').onclick = () => {
+  const scan = game?.dreamer
+  if (!scan) return
+  scan.toggle()
+  $('scan').classList.toggle('active', scan.enabled)
+  $('scan').setAttribute('aria-pressed', String(scan.enabled))
+}
+$('perf').onclick = () => {
+  if (game) {
+    game.stats = !game.stats
+    $('stats').hidden = !game.stats
+  }
+}
+const ideas = [
+  'A frozen observatory under a solar eclipse',
+  'A tropical archipelago of stone bridges at sunset',
+  'A Japanese forest of pink blossoms and lanterns at midnight',
+  'Pyramids on a desert moon with a red sunset',
+  'A storm rolling over a valley of towering pines',
+]
+const edits = [
+  'Make it rain at sunset',
+  'Reverse gravity',
+  'Flood the valley',
+  'Summon a glowing orb',
+  'Turn day into night',
+  'Rebuild the landmark',
+  'Clear the skies and make it day',
+]
+$('shuffle').onclick = () => {
+  const choices = game ? edits : ideas
+  prompt.value = choices[shuffle++ % choices.length]
+  prompt.focus()
+}
+$('composer').onsubmit = async (e) => {
+  e.preventDefault()
+  const text = prompt.value.trim()
+  if (!text) {
+    prompt.focus()
+    message(game ? 'Try “Make it snow”' : 'Describe a place or use the dice for an idea')
+    return
+  }
+  if (!game) {
+    await enter(async (signal) => {
+      if (await online) {
+        try {
+          return makeWorld(text, await plan(text, signal), true)
+        } catch (err) {
+          if (!signal.aborted) message((err as Error).message + ' · Starting a local world')
+        }
+      } else message('Local generation · Cloud AI is offline')
+      return makeWorld(text, offlineDesign(text))
+    })
+    return
+  }
+  if (editing) return
+  const session = game
+  editing = true
+  prompt.blur()
+  $('send').setAttribute('disabled', '')
+  try {
+    let op = parseEdit(text)
+    if (await online) {
+      try {
+        op = await direct(session.world, text)
+      } catch {
+        message('Director unavailable · Using local commands')
+      }
+    }
+    if (game !== session) return
+    if (!Object.keys(op).length) {
+      message('Try changing weather, time, gravity, water level or adding a tree.')
+      return
+    }
+    game.edit(op, text)
+    prompt.value = ''
+    $('hint').hidden = true
+    message(
+      'World updated · ' +
+        Object.values(op)
+          .map((v) => (typeof v === 'string' ? v : text))
+          .join(' · '),
+    )
+  } finally {
+    editing = false
+    $('send').removeAttribute('disabled')
+  }
+}
+function modal(title: string) {
+  document.exitPointerLock?.()
+  $('panelTitle').textContent = title
+  $('content').replaceChildren()
+  panel.showModal()
+}
+$('close').onclick = () => panel.close()
+panel.onclick = (e) => {
+  if (
+    e.target === panel &&
+    !(
+      e.clientX >= panel.offsetLeft &&
+      e.clientX <= panel.offsetLeft + panel.offsetWidth &&
+      e.clientY >= panel.offsetTop &&
+      e.clientY <= panel.offsetTop + panel.offsetHeight
+    )
+  )
+    panel.close()
+}
+$('help').onclick = async () => {
+  modal('Exploring Godus')
+  $('content').innerHTML =
+    '<p><b>Start a world</b><br>Choose a featured scene or describe a new one. Cover art previews each setting. The 3D landscape is built as you explore.</p><p><b>Move</b><br>Drag to look or double click to capture the mouse. Use WASD to walk, Shift to sprint and F to fly. Space rises and Q descends. On touch screens use the joystick and arrows.</p><p><b>Interact</b><br>Press E to throw a stone, or use it near the main landmark to shatter it. Press Enter to type a change. Try “Flood the valley”, “बारिश करो” or “রাত হোক”.</p><p><b>Neural detail</b><br>The scan icon builds an extra layer of 3D samples from up to eight views. First use downloads about 65 MB of models and runtime. In local worlds the network repairs rendered views. Cloud worlds use generated views. Toggle again to hide the layer.</p><p><b>My worlds</b><br>Worlds autosave in this browser. Use the arrow to return to the gallery. The pulse icon shows performance.</p>'
+  const p = document.createElement('p')
+  p.textContent = (await online)
+    ? 'Cloud AI enabled. Creating a custom world sends your prompt and rendered reference views to Cloudflare.'
+    : 'Cloud AI offline. Custom worlds use seed-based terrain, preset structures and local language commands.'
+  $('content').append(p)
+}
+async function library() {
+  const root = $('content')
+  root.replaceChildren()
+  try {
+    const saved = await list()
+    if (!saved.length) {
+      root.textContent = 'Your worlds will appear here as you explore. Saves stay in this browser.'
+      return
+    }
+    for (const w of saved) {
+      const row = document.createElement('div'),
+        resume = document.createElement('button'),
+        del = document.createElement('button'),
+        img = document.createElement('img'),
+        title = document.createElement('span'),
+        meta = document.createElement('small')
+      row.className = 'row save'
+      resume.className = 'resume'
+      del.className = 'circle'
+      del.append(createElement(Trash2))
+      del.setAttribute('aria-label', 'Delete ' + w.design.name)
+      title.textContent = w.design.name
+      meta.textContent =
+        new Date(w.updated).toLocaleDateString() +
+        ' · ' +
+        w.events.length +
+        (w.events.length === 1 ? ' edit' : ' edits')
+      img.src =
+        '/art/' +
+        (featured.find((x) => x.design.biome === w.design.biome)?.design.biome ?? 'rift') +
+        '.png'
+      img.alt = ''
+      title.append(meta)
+      resume.append(img, title)
+      row.append(resume, del)
+      root.append(row)
+      resume.onclick = () => enter(async () => w)
+      del.onclick = async () => {
+        if (confirm('Delete “' + w.design.name + '” and all its saved views?')) {
+          await remove(w.id)
+          library()
+        }
+      }
+    }
+  } catch {
+    root.textContent = 'Allow site storage in your browser to access saved worlds.'
+  }
+}
+$('library').onclick = () => {
+  modal('My worlds')
+  library()
+}
+let sound: AudioContext | undefined
+$('audio').onclick = async () => {
+  if (sound) {
+    await sound.close()
+    sound = undefined
+  } else {
+    sound = new AudioContext()
+    for (const hz of [110, 164.81, 220.4, 329.6, 440.5]) {
+      const voice = sound.createOscillator(),
+        amp = sound.createGain(),
+        lfo = sound.createOscillator(),
+        mod = sound.createGain()
+      voice.frequency.value = hz
+      amp.gain.value = 0.009
+      lfo.frequency.value = hz * 0.00045
+      mod.gain.value = 0.008
+      lfo.connect(mod).connect(amp.gain)
+      voice.connect(amp).connect(sound.destination)
+      voice.start()
+      lfo.start()
+    }
+    await sound.resume()
+  }
+  $('audio').replaceChildren(createElement(sound ? Volume2 : VolumeX))
+  $('audio').setAttribute('aria-label', sound ? 'Mute sound' : 'Enable sound')
+}

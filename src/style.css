@@ -1,0 +1,642 @@
+@import '@fontsource-variable/manrope';
+@import '@fontsource/ibm-plex-mono/400.css';
+* {
+  box-sizing: border-box;
+}
+:root {
+  font-family: 'Manrope Variable', sans-serif;
+  color: #fff;
+  background: #101816;
+  color-scheme: dark;
+  --mono: 'IBM Plex Mono', monospace;
+  --x: 4.8vw;
+  --base: max(5.4vh, 26px);
+  --glass: rgba(22, 26, 25, 0.4);
+}
+body,
+h1,
+h2,
+p,
+button,
+input {
+  margin: 0;
+}
+main,
+#home,
+#game,
+#viewport,
+#covers,
+.cover,
+.scrim,
+#busy {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+body {
+  overflow: hidden;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  outline-offset: 4px;
+}
+button,
+.row,
+header,
+nav,
+.feature,
+#logo,
+form,
+.label {
+  display: flex;
+  align-items: center;
+}
+button {
+  cursor: pointer;
+  justify-content: center;
+  gap: 10px;
+  font-weight: 650;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+button:active {
+  transform: scale(0.95);
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+button svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}
+.circle,
+.pill,
+.primary {
+  border-radius: 99px;
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.circle,
+.pill {
+  backdrop-filter: blur(18px);
+  background: var(--glass);
+  border: 1px solid #ffffff42;
+  height: 44px;
+}
+.circle {
+  width: 44px;
+  padding: 0;
+}
+.pill {
+  padding: 0 19px;
+}
+.circle:hover,
+.pill:hover,
+.circle.active,
+.pill.active {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: #fff9;
+}
+.row {
+  gap: 10px;
+}
+.primary {
+  background: #fcfcf8;
+  color: #151916;
+  height: 50px;
+  padding: 0 24px;
+  font-size: 15px;
+  font-weight: 750;
+}
+.primary:hover {
+  background: #e8ffb8;
+  box-shadow: 0 4px 24px #afcc7938;
+}
+header {
+  position: absolute;
+  left: var(--x);
+  right: var(--x);
+  top: max(3.8vh, 24px);
+  justify-content: space-between;
+  pointer-events: none;
+}
+header nav {
+  pointer-events: auto;
+}
+#logo {
+  font-size: 29px;
+  font-weight: 750;
+  letter-spacing: -1.4px;
+  gap: 9px;
+  text-shadow: 0 1px 6px #0004;
+}
+#logo img {
+  width: 42px;
+  margin-left: -3px;
+}
+.cover {
+  background-size: cover;
+  background-position: 55% center;
+  opacity: 0;
+  transition: opacity 0.7s;
+}
+.cover.on {
+  opacity: 1;
+}
+.scrim {
+  background:
+    linear-gradient(180deg, #070e1755, transparent 22%, transparent 39%, #03090733 55%, #080d0bc7 100%),
+    linear-gradient(56deg, #040d0bcc 3%, transparent 46%);
+}
+.feature {
+  position: absolute;
+  left: var(--x);
+  right: var(--x);
+  bottom: calc(var(--base) + clamp(112px, 15vh, 190px));
+  justify-content: space-between;
+  align-items: flex-end;
+}
+.label {
+  font: 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 2.4px;
+  gap: 10px;
+  text-shadow: 0 2px 5px #0008;
+}
+.star {
+  color: #ddfba7;
+  font-size: 22px;
+  line-height: 1;
+}
+h1 {
+  font-size: clamp(62px, 6.5vw, 112px);
+  font-weight: 550;
+  line-height: 1.12;
+  letter-spacing: -0.065em;
+  margin: 9px 0 27px -4px;
+  text-shadow: 0 5px 24px #13211155;
+}
+#explore {
+  margin-right: 6px;
+}
+#explore svg {
+  fill: currentColor;
+  stroke-width: 1.5;
+  width: 16px;
+}
+.feature .circle {
+  width: 48px;
+  height: 48px;
+}
+.feature .circle svg {
+  width: 23px;
+  height: 23px;
+}
+#thumbs {
+  gap: 14px;
+  margin: 0 3px 3px;
+}
+.thumb {
+  position: relative;
+  padding: 0;
+  width: clamp(90px, 8.65vw, 170px);
+  aspect-ratio: 1.52;
+  border-radius: 13px;
+  background-size: cover;
+  background-position: 60%;
+  box-shadow:
+    inset 0 0 0 1px #ffffff60,
+    0 3px 20px #0002;
+}
+.thumb[aria-pressed='true'] {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.thumb:hover {
+  transform: translateY(-5px);
+}
+.thumb span {
+  position: absolute;
+  bottom: 7px;
+  left: 8px;
+  font: 11px var(--mono);
+  border-radius: 6px;
+  background: #0007;
+  padding: 3px 6px;
+}
+form {
+  gap: 12px;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: var(--base);
+  width: min(740px, 90%);
+  padding: 10px 10px 10px 25px;
+  border: 1px solid #ffffff55;
+  border-radius: 42px;
+  background: #141815b8;
+  backdrop-filter: blur(32px) saturate(120%);
+  box-shadow:
+    0 12px 44px #0003,
+    inset 0 1px 1px #ffffff1c;
+}
+form:focus-within {
+  border-color: #fffd;
+}
+form > svg {
+  width: 22px;
+  flex: none;
+  stroke-width: 1.6;
+  color: #e0f9b7;
+}
+input {
+  min-width: 0;
+  flex: 1;
+  outline: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+input::placeholder {
+  color: #f5f5f5b8;
+}
+#shuffle {
+  height: 40px;
+  width: 40px;
+  flex: none;
+  border-radius: 24px;
+  color: #fff9;
+}
+#shuffle svg {
+  width: 21px;
+  height: 21px;
+}
+#shuffle:hover {
+  color: #fff;
+  background: #fff2;
+}
+#send {
+  gap: 9px;
+  padding: 0 21px;
+}
+#send svg {
+  stroke-width: 2.1;
+}
+#busy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 20px;
+  backdrop-filter: blur(25px);
+  background: #0b110fb0;
+  z-index: 3;
+}
+.spinner {
+  width: 42px;
+  height: 42px;
+  border: 2px solid #fff3;
+  border-top-color: #ddfba7;
+  border-radius: 100%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+#notice,
+#hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--base) + 89px);
+  text-align: center;
+  padding: 10px 17px;
+  border-radius: 20px;
+  background: #0a1411d9;
+  font-size: 13px;
+  max-width: 92vw;
+  width: max-content;
+  pointer-events: none;
+}
+#notice {
+  z-index: 4;
+}
+dialog {
+  background: #131816f5;
+  border: 1px solid #fff3;
+  backdrop-filter: blur(30px);
+  border-radius: 26px;
+  width: min(505px, 92vw);
+  max-height: 85dvh;
+  padding: 32px;
+  box-shadow: 0 24px 90px #0006;
+}
+dialog::backdrop {
+  background: #060c0b77;
+  backdrop-filter: blur(6px);
+}
+h2 {
+  letter-spacing: -0.9px;
+  margin: 0 40px 25px 0;
+}
+#close {
+  position: absolute;
+  right: 21px;
+  top: 21px;
+  width: 35px;
+  height: 35px;
+}
+#content {
+  font-size: 14px;
+  color: #dae0db;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+#content p + p {
+  margin-top: 15px;
+}
+#content b {
+  color: #fff;
+}
+.save {
+  padding: 12px 0;
+  gap: 15px;
+  border-top: 1px solid #fff2;
+}
+.resume {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 0;
+}
+.resume img {
+  width: 80px;
+  height: 55px;
+  object-fit: cover;
+  border-radius: 9px;
+}
+.resume span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resume small {
+  display: block;
+  color: #adb8ae;
+  font-weight: 400;
+}
+#viewport canvas {
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+#viewport canvas:active {
+  cursor: grabbing;
+}
+.play #logo,
+.play #library {
+  display: none;
+}
+.play header {
+  justify-content: flex-end;
+}
+#tools,
+#gameControls,
+#stats {
+  position: absolute;
+  left: var(--x);
+  top: max(3.8vh, 24px);
+  text-shadow: 0 1px 6px #0009;
+}
+#gameControls {
+  top: auto;
+  bottom: var(--base);
+  height: 54px;
+}
+#tools {
+  padding: 5px 16px 5px 5px;
+  background: #09171266;
+  border-radius: 30px;
+  backdrop-filter: blur(14px);
+}
+#tools strong,
+#status {
+  display: block;
+  max-width: 44vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#status {
+  font: 11px var(--mono);
+  margin-top: 3px;
+}
+#stats {
+  top: 100px;
+  padding: 12px;
+  background: #02110bd4;
+  border-radius: 12px;
+  font: 12px/1.7 var(--mono);
+}
+.play form {
+  width: min(555px, 60vw);
+  padding: 7px 7px 7px 19px;
+}
+.play #send {
+  height: 40px;
+}
+.play #hint,
+.play #notice {
+  bottom: calc(var(--base) + 70px);
+}
+#aim {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 100%;
+  width: 5px;
+  height: 5px;
+  background: #fffd;
+  box-shadow: 0 0 2px black;
+  pointer-events: none;
+}
+#stick,
+#vertical {
+  display: none;
+  touch-action: none;
+}
+@media (max-width: 1100px) {
+  #gameControls {
+    bottom: auto;
+    top: 90px;
+  }
+  #stats {
+    top: 145px;
+  }
+  .play form {
+    width: min(600px, 92vw);
+  }
+}
+@media (max-width: 720px), (max-height: 600px) {
+  :root {
+    --x: 5vw;
+    --base: max(22px, env(safe-area-inset-bottom));
+  }
+  header,
+  #tools {
+    top: 20px;
+  }
+  #logo {
+    font-size: 23px;
+    gap: 4px;
+  }
+  #logo img {
+    width: 34px;
+  }
+  .circle,
+  .pill,
+  .feature .circle {
+    height: 39px;
+    font-size: 12px;
+  }
+  .pill {
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .circle,
+  .feature .circle {
+    width: 39px;
+  }
+  .row {
+    gap: 7px;
+  }
+  .feature {
+    bottom: calc(var(--base) + 91px);
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 26px;
+  }
+  h1 {
+    font-size: clamp(42px, 11vw, 66px);
+    margin: 6px 0 17px -2px;
+  }
+  .label {
+    font-size: 10px;
+  }
+  .primary {
+    height: 42px;
+    font-size: 14px;
+    padding: 0 18px;
+  }
+  form {
+    width: 92%;
+    padding: 6px 6px 6px 15px;
+    gap: 5px;
+  }
+  form > svg {
+    width: 17px;
+  }
+  #send {
+    width: 42px;
+    padding: 0;
+  }
+  #send span {
+    display: none;
+  }
+  input {
+    font-size: 16px;
+  }
+  input::placeholder {
+    font-size: 13px;
+  }
+  .thumb {
+    width: 74px;
+    border-radius: 9px;
+  }
+  .thumb span {
+    font-size: 9px;
+    bottom: 4px;
+    left: 4px;
+  }
+  #thumbs {
+    gap: 12px;
+  }
+  .cover {
+    background-position: 60% center;
+  }
+  #gameControls {
+    top: 72px;
+  }
+  #stats {
+    top: 110px;
+  }
+  #hint {
+    display: none;
+  }
+}
+@media (max-height: 600px) {
+  .feature {
+    flex-direction: row;
+    align-items: flex-end;
+    bottom: 90px;
+  }
+  h1 {
+    font-size: 40px;
+  }
+  .thumb {
+    width: 58px;
+  }
+}
+@media (pointer: coarse) {
+  #stick,
+  #vertical {
+    position: absolute;
+    display: flex;
+    bottom: 115px;
+    gap: 12px;
+    flex-direction: column;
+    user-select: none;
+  }
+  #stick {
+    left: 6vw;
+    width: 98px;
+    height: 98px;
+    align-items: center;
+    justify-content: center;
+    background: #0003;
+    border-radius: 100%;
+    border: 1px solid #fff6;
+  }
+  #stick b {
+    background: #fffa;
+    border-radius: 50%;
+    width: 38px;
+    height: 38px;
+  }
+  #vertical {
+    right: 6vw;
+  }
+  #hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover,
+  button {
+    transition: none;
+  }
+}
