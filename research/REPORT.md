@@ -25,7 +25,34 @@ flowchart LR
 
 **Neural surface reconstruction.** A 90-degree offscreen camera produces a 512-square guide and a linear depth buffer. Use the same camera to unproject the resulting imagery. In cloud mode, the guide and an initial reference constrain a one-image FLUX.2 request. In local mode, the guide supplies color directly. Depth Anything V2 Small predicts relative depth. Fit inverse depth to the scaffold by least squares and limit corrections to avoid displacing fixed landmarks. If depth inference fails, use renderer depth. A dedicated worker reprojects previous samples, rejects occluded history, and ranks 64-square tiles by depth discontinuities. Only the top five tiles go through the small repair network. It runs once per selected **view**, outside the frame loop.
 
-**Memory.** Each sample holds a 3D point, color and radius. Negative radius marks provisional edge repairs that cannot verify other observations. A spatial hash compares observations with at least 1.5 units of camera separation. Require position error at most 0.32 units and RGB L1 error at most 0.42. Unconfirmed splats fade over three minutes. Confirmed splats remain in the world. These are oriented, alpha-weighted surface samples with a radial falloff. They are not an optimized anisotropic Gaussian radiance field. Edits invalidate nearby projections. Raw rendered terrain remains visible if no sample is available.
+## Gaussian surface reconstruction
+
+The browser fits oriented **2D Gaussian splats** directly to RGB-D samples. This is a feed-forward surface renderer. It has no optimization loop for the individual scene, no learned view-dependent radiance and no per-pixel depth sort.
+
+### Geometry and optics
+
+The 512 × 512 pinhole camera has a focal length of 256 pixels. A separate unlit pass stores linear depth across two 8-bit color channels. Over 128 world units this gives a quantization interval of 128/65535, approximately 0.00195 units. The previous single-channel interval was 128/255, about 0.502. This change improves depth storage precision by 257×. Model, calibration and geometry errors still limit reconstruction accuracy.
+
+For each third pixel in each direction, differentiate the unprojection along the two image axes. Use central differences on connected surfaces, one-sided differences next to a depth jump and a smaller footprint on uncertain boundaries. The resulting world-space vectors **u** and **v** are the columns of a tangent frame. Their covariance is **uuᵀ + vvᵀ**. This is a rank-two Gaussian on the surface, with perspective foreshortening as the observer moves. Old IndexedDB views that lack tangent vectors use a circular estimate from their original camera direction.
+
+The GPU projects the corners of the ±3σ parallelogram and interpolates Gaussian coordinates across the triangles. For each local axis, approximate the width of a pixel with screen derivatives. Add width²/12 to its unit variance and scale the peak by the reciprocal square root of the new determinant. This diagonal approximation to a pixel filter limits aliasing under minification. Alpha blending uses the opaque world's depth buffer. Screen derivatives are approximate and a finite quad clips the tails.
+
+### Local agreement and gluing
+
+In a sheaf of surface data, a section over one region restricts to its overlaps with other regions. The two ways of restricting neighboring sections should agree there. Godus borrows that compatibility check for incomplete and noisy measurements.
+
+1. Each camera supplies a local collection of observations. Restrict comparison to nearby world-space cells, including neighbors across a cell boundary.
+2. Require distinct cameras in the same world, a horizontal baseline of at least 1.5 units, a separation bounded by both sample footprints and 0.32 units, and RGB L1 disagreement at most 0.42. When tangent frames exist, check normal alignment and separation along both normals. Invalidated samples and repaired edge estimates cannot confirm a surface.
+3. Check every pair in a group. A agrees with B and B agrees with C is insufficient to merge A and C. Traverse cameras by stable ID so completion order cannot decide the output.
+4. Produce one Gaussian per compatible group. Normalize inverse footprint-area weights to sum to one and average positions and linear-light colors. Keep the finest measured frame. This avoids blending opposing tangent bases to zero. Isolated samples fade over three minutes. Raw anchor data stays in IndexedDB and the groups are rebuilt on reload or geometry edits.
+
+The neighbor search and thresholds implement an approximate gluing rule. They do not establish the exact sheaf axioms or a globally unique reconstruction. Repeated textures, occlusions, moving objects and inconsistent lighting can still cause errors.
+
+### Motion and frame cost
+
+A Web Worker merges scans and sorts the centers into 4,096 back-to-front depth bins. Translation changes all projected center depths by the same offset, so it preserves their order. A turn of about 1.5° can trigger an update, at most once per 65 ms. Only triangle indices are returned for a turn. Asynchronous order can lag on fast turns and intersecting splats can still swap. New fields blend in over 480 ms. Geometry edits remove invalid surfaces immediately.
+
+Nearby tree crowns use a separate seeded field of 48 Gaussians per tree, with stable procedural draw order and distance attenuation. This layer is available without a scan. It is excluded from guide images and cannot corroborate a model prediction. Exponential smoothing filters pointer input, terrain following, water height and lighting independently of the render interval.
 
 ## Measured in this workspace
 
@@ -57,4 +84,4 @@ Browser checks used Chromium with software WebGPU and WebGL 2. The local WebGPU 
 
 ## References
 
-[Genie 3](https://deepmind.google/discover/blog/genie-3-a-new-frontier-for-world-models/) · [Depth Anything V2](https://depth-anything-v2.github.io/) · [WorldWarp](https://huggingface.co/imsuperkong/worldwarp) · [ONNX Runtime WebGPU](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html) · [Cloudflare reference-image support](https://developers.cloudflare.com/agents/models/ai-sdk/)
+[2D Gaussian Splatting for Geometrically Accurate Radiance Fields](https://arxiv.org/abs/2403.17888) · [Mip-Splatting](https://arxiv.org/abs/2311.16493) · [Genie 3](https://deepmind.google/discover/blog/genie-3-a-new-frontier-for-world-models/) · [Depth Anything V2](https://depth-anything-v2.github.io/) · [WorldWarp](https://huggingface.co/imsuperkong/worldwarp) · [ONNX Runtime WebGPU](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html) · [Cloudflare reference-image support](https://developers.cloudflare.com/agents/models/ai-sdk/)

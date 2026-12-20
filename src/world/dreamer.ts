@@ -106,7 +106,7 @@ export class Dreamer {
     if (this.enabled) {
       if (!this.layer.count) this.layer.build(this.patches)
       this.next = 0
-      if (this.patches.length >= 8) this.game.ui.status(this.summary())
+      if (this.patches.length >= 8) this.game.ui.status('8 saved views · Detail enabled')
       this.game.ui.message(
         this.game.world.ai
           ? 'Cloud detail enabled'
@@ -145,7 +145,7 @@ export class Dreamer {
   }
   tick(dt: number) {
     const game = this.game
-    this.layer.update(this.enabled, dt, game.sky.surfaceTint)
+    this.layer.update(this.enabled, dt, game.sky.surfaceTint, this.patches)
     if (!this.enabled || !this.loaded) return
     if (this.busy || this.next > game.time || this.patches.length >= 8) return
     this.next = game.time + 4
@@ -177,10 +177,12 @@ export class Dreamer {
     )
     const frame = await guide(game, view)
     signal.throwIfAborted()
+    if (version !== this.generation) return
     const image = game.world.ai
       ? await draw(game.world, view.id, frame.image, this.patches[0]?.image, signal)
       : frame.image
     signal.throwIfAborted()
+    if (version !== this.generation) return
     this.worker ??= new Worker(new URL('../ml/inference.ts', import.meta.url), { type: 'module' })
     const previous = this.patches.at(-1)
     const result = await new Promise<{ points: Float32Array; axes: Float32Array; repaired: number; depthInferred: boolean }>(

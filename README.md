@@ -27,10 +27,16 @@ Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in t
 | E or hand | Throw a stone. Within 10 meters of the landmark, shatter it. |
 | Enter | Type a world event. Try “Flood the valley”, “Reverse gravity”, “Rebuild”, “बारिश करो” or “রাত হোক”. |
 | Scan | Enable or hide 3D detail. First use downloads roughly 55–65 MB. |
-| Pulse | See render backend, resolution, recent frame times, location, edits and confirmed samples. |
+| Pulse | See render backend, resolution, recent frame times, location, edits, canopy splats and fused surfaces. |
 | Back arrow | Save to My worlds on this device. Clearing site storage erases those saves. |
 
 **Local mode** works without an account. The optional scan reads the renderer's own RGB and depth buffers, estimates relative depth, repairs selected regions, and adds a layer of splats. Local scans cannot invent new semantic content. **Cloud mode** sends the prompt, layout and reference views to the Worker. It requests novel imagery for custom worlds. The three featured worlds always start locally. Live inference pauses after eight stored views per world or on service failure. Terrain continues to stream. Disabling a scan stops scheduling new views. Already submitted requests may consume quota.
+
+## Gaussian rendering
+
+Every world gets a local Gaussian layer on nearby tree crowns. **Scan** adds a second layer fitted to captured surfaces. Walk around the first landmark, rotate to see it from the side, then return. Use **Pulse** to see the number of reconstructed Gaussians and the subset fused across independent views. Toggle **Scan** to compare against the base landscape. The tree layer stays visible.
+
+The renderer fits anisotropic 2D Gaussians in 3D from depth and color. It uses perspective projection, pixel filtering, a background depth sort, and overlap checks before merging evidence. Camera motion and lighting use time-based smoothing. This is a feed-forward surface reconstruction method. It does not train a per-scene 3D radiance field. See [how observations combine](research/REPORT.md#gaussian-surface-reconstruction).
 
 ## Build and verify
 
@@ -56,6 +62,17 @@ The same Worker serves the Vite build and same-origin APIs. A permanent account 
 For GitHub Actions, set the production environment secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and TURNSTILE_SECRET, and the production variable TURNSTILE_SITE. Run the manual deployment workflow on main. Normal pushes run tests. The token must have access to deploy the Worker, bind Workers AI and create its Durable Object.
 
 The preview configuration intentionally omits the AI binding. Temporary accounts support a subset of products and must be claimed within an hour. A complete Cloudflare deployment requires re-deploying the production configuration.
+
+To update an **already claimed** Worker called `godus-preview` that already has Workers AI, the budget object and both Turnstile settings, keep the name and host. From an authenticated checkout of the current main branch, run the following commands. Check that Wrangler is using the correct account before publishing.
+
+```sh
+npx wrangler whoami
+npm ci
+npm run build
+npx wrangler deploy --env="" --name godus-preview --keep-vars
+```
+
+Use the production configuration above for this update. Deploying with `--env preview` would remove the AI binding. Verify `/api/config` on the deployed host and create a custom world to check inference.
 
 ### Requests and budget
 

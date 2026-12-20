@@ -111,3 +111,44 @@ test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', asy
   await expect.poll(measure).toBeLessThan(10)
   expect(errors).toEqual([])
 })
+
+test('a fresh WebGPU scan saves sub-pixel surface frames even without remote depth', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', m => {
+    if (m.text().includes('Generation stopped')) console.log(m.text())
+  })
+  // Exercise normal guide-depth fallback with the real bundled repair model.
+  await page.route('https://huggingface.co/**', r => r.abort('internetdisconnected'))
+  await page.goto('/')
+  await page.locator('#explore').click()
+  await expect(page.locator('#status')).toContainText('WebGPU')
+  await page.locator('#scan').click()
+  const getScan = () => page.evaluate(() => new Promise<number[]>((resolve,reject) => {
+    const db = indexedDB.open('godus')
+    db.onsuccess = () => {
+      const request = db.result.transaction('views').objectStore('views').openCursor()
+      request.onsuccess = () => {
+        const p = request.result?.value
+        db.result.close()
+        if (!p) return resolve([])
+        const axes: Float32Array = p.axes
+        let tilted = 0
+        for (let i=0; i<axes.length; i+=6)
+          if (Math.abs(axes[i+2])>0.005) tilted++
+        resolve([p.points.length/7, axes.length/6, tilted, Number(axes.every(Number.isFinite))])
+      }
+      request.onerror = () => reject(request.error)
+    }
+    db.onerror = () => reject(db.error)
+  }))
+  await expect.poll(getScan, { timeout: 75000 }).toHaveLength(4)
+  await page.locator('#scan').click()
+  const [count, frames, tilted, finite] = await getScan()
+  console.log('Scan sample count, tangent frames, sloped frames', count, frames, tilted)
+  expect(count).toBeGreaterThan(500)
+  expect(frames).toEqual(count)
+  expect(tilted).toBeGreaterThan(50)
+  expect(finite).toEqual(1)
+  expect(errors).toEqual([])
+})

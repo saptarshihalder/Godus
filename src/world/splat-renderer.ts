@@ -50,6 +50,7 @@ export class GaussianLayer {
   private direction = new T.Vector3()
   private start = 0
   private lastSort = 0
+  private expireAt = Infinity
   stable = 0
   count = 0
 
@@ -67,12 +68,17 @@ export class GaussianLayer {
     this.version++
     if (invalidated) this.clear()
     if (!patches.length) return
+    this.expireAt = Math.max(...patches.map(p => p.created)) + lifetime * 1000
     if (!this.worker) {
       this.worker = new Worker(new URL('./atlas.worker.ts', import.meta.url), { type: 'module' })
       this.worker.onmessage = ({ data }: MessageEvent<SortResult>) => {
         if (data.version !== this.version) return
         this.sorting = false
         if (data.field) {
+          if (!data.order.length) {
+            this.clear()
+            return
+          }
           if (this.old) dispose(this.old.mesh)
           this.old = this.current
           this.current = gaussianMesh(data.field, data.order)
@@ -96,9 +102,15 @@ export class GaussianLayer {
     }
     this.request(patches)
   }
-  update(enabled: boolean, dt: number, light: T.Color) {
+  update(enabled: boolean, dt: number, light: T.Color, patches: Patch[]) {
     this.root.visible = enabled
     if (!enabled || !this.current) return
+    if (!this.sorting && this.count > this.stable && Date.now() >= this.expireAt) {
+      // Drop expired triangles, including their sorting and raster costs.
+      if (this.stable) this.build(patches)
+      else this.clear()
+      return
+    }
     const now = performance.now()
     const t = Math.min(1, (now-this.start)/480)
     const blend = t*t*(3-2*t)
