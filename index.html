@@ -50,7 +50,7 @@
             class="circle"
             id="scan"
             aria-label="Neural detail"
-            title="Neural detail · download models and reconstruct up to 8 views"
+            title="Gaussian detail · load nearby views and refine edges"
           >
             <i data-i="ScanLine"></i>
           </button>
@@ -101,7 +101,10 @@
       <div id="busy" hidden>
         <div class="spinner"></div>
         <div id="task"></div>
-        <button class="pill" id="cancel">Cancel</button>
+        <div class="row">
+          <button class="primary" id="localNow" hidden>Play locally now</button>
+          <button class="pill" id="cancel">Cancel</button>
+        </div>
       </div>
     </main>
     <dialog id="panel">

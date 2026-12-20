@@ -39,6 +39,19 @@ export function height(w: World, x: number, z: number) {
   const wet = b === 'bloom' || b === 'isles',
     channel = smooth((abs(x - river(z)) - (wet ? 12 : 4)) / 4)
   const base = 0.9 + sin(z * 0.16) * 0.22
+  if (w.version === 2) {
+    // Smooth alluvial terraces near the path. Ramp alpine relief in over
+    // the outer valley so the first landmark has a clear line of sight.
+    const slope = smooth((abs(x) - 3) / 29)
+    const shoulder = path * (0.58 + 0.6 * n(7) + 0.15 * n(1.3))
+    const bed = wet ? 3.1 : 2.45
+    return (
+      base +
+      0.065 * n(2) +
+      shoulder +
+      path * (channel * (wet ? 0.55 : 1) * hills * slope - (1 - channel) * bed)
+    )
+  }
   return (
     base +
     path * ((channel * (wet ? 0.7 : 1) * hills - 3.2) * (1 - smooth((6 - abs(x)) / 6))) +
@@ -66,9 +79,25 @@ export function dispose(root: T.Object3D) {
   })
   root.removeFromParent()
 }
+// Irregular ridged skirts with gravity-bent tips replace regular cones.
+function branchTier() {
+  const g = new T.ConeGeometry(0.86, 1, 15, 2, true)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const k = (i % 16) % 15,
+      row = Math.floor(i / 16),
+      rim = row / 2
+    const s = (1 + 0.33 * sin(k * 3.04) + 0.19 * sin(k * 12.934)) * (1.54 - rim * 0.56)
+    p.setXYZ(i, p.getX(i) * s, p.getY(i) + rim * (0.13 * sin(k * 4.98) - 0.06 * s), p.getZ(i) * s)
+  }
+  g.computeVertexNormals()
+  return g
+}
 const geos = {
   stone: new T.DodecahedronGeometry(1),
   box: new T.BoxGeometry(1, 1, 1),
+  plank: new T.BoxGeometry(1, 1, 1),
+  pine: branchTier(),
   cone: new T.ConeGeometry(1, 1, 7),
   cylinder: new T.CylinderGeometry(0.92, 1, 1, 10),
   ball: new T.IcosahedronGeometry(1, 1),
@@ -102,6 +131,19 @@ function stoneNoise() {
   grain.needsUpdate = true
   return grain
 }
+const maps = new Map<string, T.Texture>()
+function surfaceMap(name: string, repeat = 1) {
+  if (typeof document === 'undefined') return stoneNoise()
+  const existing = maps.get(name)
+  if (existing) return existing
+  const t = new T.TextureLoader().load('/materials/' + name + '.jpg')
+  t.wrapS = t.wrapT = T.RepeatWrapping
+  t.repeat.set(repeat, repeat)
+  t.anisotropy = 4
+  t.userData.reuse = true
+  maps.set(name, t)
+  return t
+}
 type Shape = keyof typeof geos
 type Part = { m: T.Matrix4; c: T.Color }
 const tmp = new T.Object3D()
@@ -131,11 +173,14 @@ export class Batch {
   build() {
     const root = new T.Group()
     for (const [shape, parts] of this.parts) {
-      const mesh = new T.InstancedMesh(
-        geos[shape],
-        new T.MeshLambertMaterial({ map: stoneNoise() }),
-        parts.length,
-      )
+      const wood = shape === 'plank',
+        stone = shape === 'stone' || shape === 'box'
+      const mat = new T.MeshLambertMaterial({
+        map: wood ? surfaceMap('brown_planks_03') : stone ? surfaceMap('mossy_rock') : stoneNoise(),
+        side: shape === 'pine' ? T.DoubleSide : T.FrontSide,
+      })
+      mat.color.setScalar(wood ? 1.6 : stone ? 1.82 : 1)
+      const mesh = new T.InstancedMesh(geos[shape], mat, parts.length)
       mesh.castShadow = shape !== 'blade'
       mesh.receiveShadow = true
       parts.forEach((p, i) => {
@@ -148,7 +193,16 @@ export class Batch {
     return root
   }
 }
-function tree(b: Batch, d: Design, x: number, y: number, z: number, h: number, r: () => number) {
+function tree(
+  b: Batch,
+  d: Design,
+  x: number,
+  y: number,
+  z: number,
+  h: number,
+  r: () => number,
+  near = true,
+) {
   const p = palettes[d.biome],
     pink = d.biome === 'bloom'
   let spread = 0.55
@@ -188,8 +242,10 @@ function tree(b: Batch, d: Design, x: number, y: number, z: number, h: number, r
     for (let j = 0; j < 5; j++) {
       const radius = wide * h * (1 - j * 0.165)
       b.add(
-        'cone',
-        new T.Color(p[4]).lerp(new T.Color(p[5]), j * 0.054 + r() * 0.048),
+        near ? 'pine' : 'cone',
+        new T.Color(p[4])
+          .lerp(new T.Color(p[5]), j * 0.036 + r() * 0.048)
+          .lerp(new T.Color(0xe5f4f7), d.biome === 'frost' ? 0.06 + j * 0.107 : 0),
         x,
         y + h * (0.36 + j * 0.14),
         z,
@@ -203,7 +259,7 @@ function tree(b: Batch, d: Design, x: number, y: number, z: number, h: number, r
   }
   return spread
 }
-export function structure(kind: NonNullable<Edit['spawn']>, design: Design, scale = 1) {
+export function structure(kind: NonNullable<Edit['spawn']>, design: Design, scale = 1, traced = false) {
   const b = new Batch(),
     r = random(761),
     col = design.accent
@@ -266,8 +322,14 @@ export function structure(kind: NonNullable<Edit['spawn']>, design: Design, scal
       if (i !== 3 && i !== 4) b.add('cylinder', pale, 6 * cos(a), 5, 6 * sin(a), 0.56, 10, 0.56)
     }
     for (const h of [9.8, 10.7]) b.add('cylinder', stone, 0, h, 0, 7.9, 0.68, 7.9)
-    if (kind === 'dome') b.add('ball', pale, 0, 11, 0, 6.7, 6.7, 6.7)
-    else b.add('cone', dark, 0, 17, 0, 7, 14, 7)
+    if (kind === 'dome') {
+      if (!traced) b.add('ball', pale, 0, 11, 0, 6.7, 6.7, 6.7)
+      for (let i = 0; i < 14; i++) {
+        const a = (tau * i) / 14
+        for (const h of [0.4, 9.45]) b.add('cylinder', dark, 6 * cos(a), h, 6 * sin(a), 0.76, 0.65, 0.76)
+      }
+      for (const h of [9.34, 10.22, 11.04]) b.add('cylinder', col, 0, h, 0, 7.96, 0.13, 7.96)
+    } else b.add('cone', dark, 0, 17, 0, 7, 14, 7)
     b.add('cone', col, 0, kind === 'dome' ? 18 : 24, 0, 0.4, 7, 0.4)
   } else if (kind === 'tree') tree(b, design, 0, 0, 0, 14, r)
   else if (kind === 'pyramid') {
@@ -313,13 +375,14 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   geo.computeVertexNormals()
-  const tex = stoneNoise().clone()
-  tex.repeat.set(9, 9)
-  tex.userData.reuse = false
+  const snow = w.design.biome === 'frost',
+    sand = w.design.biome === 'ember' || w.design.biome === 'isles'
+  const tex = surfaceMap(snow ? 'snow_02' : sand ? 'coast_sand_01' : 'rocky_trail', 8)
   const ground = new T.Mesh(
     geo,
     new T.MeshLambertMaterial({ map: tex, vertexColors: true, flatShading: false }),
   )
+  ground.material.color.setScalar(snow ? 1.42 : 1.58)
   ground.receiveShadow = true
   ground.castShadow = true
   const canopies: { x: number; y: number; z: number; h: number; spread: number }[] = []
@@ -328,10 +391,10 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
     const x = cx + (r() - 0.5) * size,
       z = cz + (r() - 0.5) * size,
       y = height(w, x, z)
-    if (abs(x) < 3.2 || y < 0) continue
+    if (abs(x) < 3.2 || y < 0 || (w.version === 2 && abs(x) < 8 && z > -8 && z < 10)) continue
     if (r() < w.design.foliage * 0.63) {
       const h = r() ** 2 * 6 + 1.4
-      const spread = tree(b, w.design, x, y - 0.12, z, h, r)
+      const spread = tree(b, w.design, x, y - 0.12, z, h, r, near)
       if (near) canopies.push({ x, y: y - 0.12, z, h, spread })
       if (h > 3) blockers.push({ x, z, r: h * 0.05 })
     } else {
@@ -358,15 +421,16 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
       for (const side of [-1, 1]) {
         const z = cz + m,
           y = height(w, 0, z)
-        b.add('box', '#52483e', side * 2.15, y + 0.56, z, 0.24, 1.46, 0.24)
+        if (w.version === 2 && abs(z - 4) < 1) continue
+        b.add('box', '#52483e', side * 2.15, y + 0.56, z, 0.19, 1.4, 0.19)
         b.add('box', w.design.accent, side * 2.15, y + 1.47, z, 0.33, 0.43, 0.33)
         b.add('pyramid', '#302d2c', side * 2.15, y + 1.8, z, 0.39, 0.27, 0.39, PI * 0.25)
       }
     for (let k = 0; k < 48; k++) {
       const z = cz - 23.5 + k
       b.add(
-        'box',
-        new T.Color(p[3]).multiplyScalar(0.61 + r() * 0.19),
+        'plank',
+        new T.Color('#c29c74').multiplyScalar(0.72 + r() * 0.3),
         0,
         height(w, 0, z) - 0.08,
         z,
@@ -385,8 +449,16 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
       if (abs(x) < 1.59 || y < 0) continue
       const h = 0.12 + r() * 0.42
       b.add('blade', r() > 0.35 ? p[0] : p[4], x, y + h * 0.17, z, 0.094, h, 0.072, 0, r() - 0.5)
-      if (r() < 0.18)
+      if (w.design.biome !== 'frost' && r() < 0.18)
         b.add('stone', r() < 0.65 ? w.design.accent : p[5], x, y + h * 0.7, z, 0.09, 0.085, 0.09)
+    }
+  }
+  if (i === 0 && w.version === 2) {
+    for (const sign of [-1, 1]) {
+      for (let j = 0; j < 16; j++) {
+        const z = cz - 22.5 + j * 3
+        b.add('plank', '#996949', sign * 1.49, height(w, 0, z) + 0.06, z, 0.12, 0.14, 3.01)
+      }
     }
   }
   const root = b.build()
@@ -402,5 +474,9 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
       root.add(m)
     }
   }
+  if (!near)
+    root.traverse((o) => {
+      o.castShadow = false
+    })
   return { root, blockers, near, canopies, seed: s }
 }

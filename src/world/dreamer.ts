@@ -1,13 +1,24 @@
 import * as T from 'three/webgpu'
-import { positionView, vec3 } from 'three/tsl'
+import { positionView } from 'three/tsl'
 import { draw } from '../api'
-import { views, storeView } from '../storage'
+import { catalog, pageFor, storeView } from '../storage'
 import { height } from './land'
+import { packedDepth } from './sculpture'
 import { GaussianLayer } from './splat-renderer'
 import { side as N } from './surface'
 import { selectView, type Anchor, type Patch } from './frontier'
 import type { Game } from './runtime'
 import type { Edit } from '../model'
+import {
+  capacity,
+  workingSet,
+  header,
+  cloudSlots,
+  needsCapture,
+  predictPose,
+  replayEdits,
+  type Page,
+} from './pages'
 
 async function guide(game: Game, a: Anchor) {
   const { renderer, scene, sky } = game
@@ -17,9 +28,7 @@ async function guide(game: Game, a: Anchor) {
   const target = new T.RenderTarget(N, N, { type: T.UnsignedByteType, colorSpace: T.SRGBColorSpace })
   const depth = new T.RenderTarget(N, N, { type: T.UnsignedByteType })
   const material = new T.MeshBasicNodeMaterial({ fog: false })
-  const code = positionView.z.negate().div(128).clamp(0,1).mul(65535).add(0.5).floor()
-  const high = code.div(256).floor()
-  material.colorNode = vec3(high, code.sub(high.mul(256)), 0).div(255)
+  material.colorNode = packedDepth(positionView.z)
   const previousColor = renderer.getClearColor(new T.Color())
   const previousAlpha = renderer.getClearAlpha()
   const read = (t: T.RenderTarget) => {
@@ -42,10 +51,12 @@ async function guide(game: Game, a: Anchor) {
     const color = read(target)
     sky.sky.visible = false
     renderer.setClearColor(0x000000, 1)
+    game.sculptures.capture.value = 1
     scene.overrideMaterial = material
     pending = Promise.all([color, read(depth)])
   } finally {
     renderer.setClearColor(previousColor, previousAlpha)
+    game.sculptures.capture.value = 0
     scene.overrideMaterial = null
     sky.sky.visible = true
     hidden.forEach((o, i) => (o.visible = prev[i]))
@@ -76,156 +87,318 @@ async function guide(game: Game, a: Anchor) {
     material.dispose()
   }
 }
+type Capture = Awaited<ReturnType<typeof guide>>
+type Lift = Pick<Patch, 'points' | 'axes'> & { repaired: number; depthInferred: boolean }
 export class Dreamer {
   patches: Patch[] = []
-  loaded = false
-  busy = false
+  private pages: Page[] = []
+  private loaded = false
+  private busy = false
+  private reading = false
+  private revision = 0
+  private tickAt = 0
+  private next = 2
+  private lastX: number
+  private lastZ: number
+  private vx = 0
+  private vz = 0
+  private prevTime = 0
+  private limit = capacity(
+    (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 6,
+    matchMedia('(pointer:coarse)').matches,
+  )
+  private worker?: Worker
+  private task = new AbortController()
+  private cloudPaused = false
+  private lightMode = false
+  private idle?: number
   enabled: boolean
-  next = 2
-  worker?: Worker
-  abort = new AbortController()
-  generation = 0
   layer: GaussianLayer
   constructor(private game: Game) {
+    this.lastX = game.pose.x
+    this.lastZ = game.pose.z
     this.layer = new GaussianLayer(game.camera, game.ui.message)
     this.layer.root.visible = this.enabled = game.world.ai
     game.scene.add(this.layer.root)
-    views(game.world.id)
+    catalog(game.world.id)
       .then((data) => {
         if (game.isDisposed) return
-        this.patches = data
+        this.pages = data
         this.loaded = true
-        if (this.enabled) this.layer.build(data)
       })
       .catch(() => {
         this.loaded = true
+        this.cloudPaused = true
+        game.ui.message('Storage unavailable · Using local detail')
       })
+  }
+  private cancel() {
+    this.revision++
+    this.task.abort()
+    this.task = new AbortController()
+    this.worker?.terminate()
+    this.worker = undefined
+    clearTimeout(this.idle)
   }
   toggle() {
     this.enabled = !this.enabled
-    if (this.enabled) {
-      if (!this.layer.count) this.layer.build(this.patches)
-      this.next = 0
-      if (this.patches.length >= 8) this.game.ui.status('8 saved views · Detail enabled')
+    this.layer.root.visible = this.enabled
+    this.cancel()
+    if (!this.enabled) {
+      this.layer.build([])
+      this.patches = []
+      this.game.ui.status('Neural detail off')
+    } else {
+      this.tickAt = this.next = 0
+      this.cloudPaused = false
+      this.lightMode = false
       this.game.ui.message(
         this.game.world.ai
           ? 'Cloud detail enabled'
-          : 'Local neural reconstruction · First use downloads up to 65 MB',
+          : 'Gaussian scan · Local repair model loads in the background',
       )
-    } else {
-      this.generation++
-      this.layer.root.visible = false
-      this.game.ui.status('Neural detail off')
     }
   }
   stop() {
-    this.abort.abort()
-    this.worker?.terminate()
+    this.cancel()
     this.layer.stop()
   }
   summary() {
-    return this.patches.length + ' views · ' + this.layer.count +
-      ' Gaussians · ' + this.layer.stable + ' fused'
+    return (
+      this.patches.length +
+      '/' +
+      this.limit +
+      ' resident · ' +
+      this.pages.length +
+      ' saved views\n' +
+      this.layer.count +
+      ' Gaussians · ' +
+      this.layer.stable +
+      ' fused'
+    )
   }
   invalidate(op: Edit) {
-    if (op.broken !== undefined || op.spawn) {
-      this.generation++
-      const pose = this.game.pose
-      const x = pose.x - 6 * Math.sin(pose.yaw), z = pose.z - 6 * Math.cos(pose.yaw)
-      for (const p of this.patches) {
-        for (let i = 0; i < p.points.length; i += 7) {
-          const px = p.points[i], pz = p.points[i+2]
-          if ((op.broken !== undefined && Math.hypot(px,pz+28) < 16) ||
-              (op.spawn && Math.hypot(px-x,pz-z) < 6)) p.points[i+6] = 0
-        }
-        void storeView(p).catch(() => {})
-      }
-      this.layer.build(this.patches, true)
+    if (op.broken === undefined && !op.spawn) return
+    this.cancel()
+    // Never leave copies of removed geometry in a crossfade. Cold views
+    // replay the same edit log before being paged in.
+    for (const p of this.patches) replayEdits(p, this.game.world.events)
+    this.layer.build(this.patches, true)
+  }
+  private select() {
+    return workingSet(
+      this.game.pose,
+      this.pages,
+      new Set(this.patches.map((p) => p.id)),
+      this.limit,
+      this.vx,
+      this.vz,
+    )
+  }
+  private async refresh() {
+    const selected = this.select()
+    const version = this.revision,
+      world = this.game.world
+    const resident = new Map(this.patches.map((p) => [p.id, p]))
+    if (selected.length === resident.size && selected.every((p) => resident.has(p.id))) return
+    this.reading = true
+    try {
+      const result = await Promise.all(
+        selected.map(({ id }) => resident.get(id) ?? pageFor(world.id, id)),
+      )
+      if (this.game.isDisposed || version !== this.revision) return
+      this.patches = result.filter((p): p is Patch => !!p).map((p) => replayEdits(p, world.events))
+      this.layer.build(this.patches)
+      if (!this.busy)
+        this.game.ui.status(this.patches.length + ' nearby · ' + this.pages.length + ' saved views')
+    } finally {
+      this.reading = false
     }
   }
   tick(dt: number) {
-    const game = this.game
+    const game = this.game,
+      p = game.pose
     this.layer.update(this.enabled, dt, game.sky.surfaceTint, this.patches)
-    if (!this.enabled || !this.loaded) return
-    if (this.busy || this.next > game.time || this.patches.length >= 8) return
-    this.next = game.time + 4
-    const a = selectView(
-      game.pose,
-      this.patches.map((p) => p.view),
+    if (!this.enabled || !this.loaded || game.time < this.tickAt) return
+    this.tickAt = game.time + 0.35
+    const elapsed = Math.max(0.1, game.time - this.prevTime)
+    this.vx = (p.x - this.lastX) / elapsed
+    this.vz = (p.z - this.lastZ) / elapsed
+    this.lastX = p.x
+    this.lastZ = p.z
+    this.prevTime = game.time
+    if (this.reading) return
+    void this.refresh().catch(() => {
+      this.tickAt = game.time + 5
+    })
+    if (this.busy || this.reading || game.time < this.next || !needsCapture(p, this.pages)) return
+    const anchor = selectView(
+      predictPose(p, this.vx, this.vz),
+      this.pages.map((p) => p.view),
     )
-    if (!a) return
-    a.y = Math.max(a.y, height(game.world, a.x, a.z) + 2.6)
+    if (!anchor) return
+    anchor.y = Math.max(anchor.y, height(game.world, anchor.x, anchor.z) + 2.6)
     this.busy = true
-    this.generate(a)
+    this.next = game.time + 4
+    const signal = this.task.signal
+    this.generate(anchor, signal)
       .catch((e) => {
-        if (game.isDisposed) return
-        console.warn('Generation stopped', e)
-        this.next = Infinity
-        game.ui.status('Terrain ready · Detail paused')
-        game.ui.message('Live detail unavailable. You can keep exploring.')
+        if (game.isDisposed || signal.aborted) return
+        console.warn('Detail capture failed', e)
+        this.next = game.time + 15
+        game.ui.status('Terrain ready · Retrying detail later')
       })
       .finally(() => {
         this.busy = false
+        this.next = Math.max(this.next, game.time + 2)
+        // Release ONNX and its GPU allocations during long walks between scans.
+        clearTimeout(this.idle)
+        if (this.worker)
+          this.idle = window.setTimeout(() => {
+            if (!this.busy) {
+              this.worker?.terminate()
+              this.worker = undefined
+            }
+          }, 45000)
       })
   }
-  async generate(view: Anchor) {
+  private async lift(
+    frame: Capture,
+    view: Anchor,
+    image: string,
+    draft: boolean,
+    local: boolean,
+    signal: AbortSignal,
+  ) {
+    const worker = (this.worker ??= new Worker(new URL('../ml/inference.ts', import.meta.url), {
+      type: 'module',
+    }))
+    const previous = this.patches.find((p) => p.id !== view.id)
+    const depth = draft ? frame.z.slice() : frame.z
+    return new Promise<Lift>((resolve, reject) => {
+      let done = false
+      const finish = (err?: Error, result?: Lift) => {
+        if (done) return
+        done = true
+        clearTimeout(timeout)
+        signal.removeEventListener('abort', cancel)
+        worker.onmessage = worker.onerror = null
+        if (err) {
+          worker.terminate()
+          if (worker === this.worker) this.worker = undefined
+          reject(err)
+        } else resolve(result!)
+      }
+      const cancel = () => finish(signal.reason)
+      const timeout = window.setTimeout(() => finish(Error('Model timeout')), draft ? 14000 : 40000)
+      signal.addEventListener('abort', cancel, { once: true })
+      worker.onmessage = ({ data }) => (data.error ? finish(Error(data.error)) : finish(undefined, data))
+      worker.onerror = () => finish(Error('Inference worker stopped'))
+      worker.postMessage(
+        {
+          image,
+          view,
+          matrix: frame.matrix,
+          depth,
+          local,
+          draft,
+          previous: draft ? undefined : previous?.points,
+          previousView: previous?.view,
+        },
+        [depth.buffer],
+      )
+    })
+  }
+  private async publish(p: Patch, signal: AbortSignal) {
+    signal.throwIfAborted()
+    this.pages = this.pages.filter((q) => q.id !== p.id).concat(header(p))
+    // Invalidate any outstanding read of the draft before replacing it.
+    this.revision++
+    const wanted = new Set(this.select().map((q) => q.id))
+    if (wanted.has(p.id)) {
+      this.patches = this.patches.filter((q) => q.id !== p.id && wanted.has(q.id)).concat(p)
+      this.layer.build(this.patches)
+    }
+    try {
+      await storeView(p)
+    } catch {
+      this.cloudPaused = true
+      this.next = Infinity
+      this.game.ui.message('Storage full · Keeping current detail in memory')
+    }
+    signal.throwIfAborted()
+  }
+  private async generate(view: Anchor, signal: AbortSignal) {
     const game = this.game,
-      version = this.generation,
-      signal = this.abort.signal
-    game.ui.status(
-      (game.world.ai ? 'Imagining view ' : 'Scanning view ') + (this.patches.length + 1) + ' / 8',
-    )
+      w = game.world
+    const revision = w.events.length
+    game.ui.status('Scanning nearby surfaces…')
     const frame = await guide(game, view)
     signal.throwIfAborted()
-    if (version !== this.generation) return
-    const image = game.world.ai
-      ? await draw(game.world, view.id, frame.image, this.patches[0]?.image, signal)
-      : frame.image
-    signal.throwIfAborted()
-    if (version !== this.generation) return
-    this.worker ??= new Worker(new URL('../ml/inference.ts', import.meta.url), { type: 'module' })
-    const previous = this.patches.at(-1)
-    const result = await new Promise<{ points: Float32Array; axes: Float32Array; repaired: number; depthInferred: boolean }>(
-      (resolve, reject) => {
-        const worker = this.worker!
-        worker.onmessage = (e) => (e.data.error ? reject(new Error(e.data.error)) : resolve(e.data))
-        worker.onerror = reject
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-        worker.postMessage(
-          {
-            image,
-            depth: frame.z,
-            matrix: frame.matrix,
-            previous: previous?.points,
-            previousView: previous?.view,
-            view,
-            local: !game.world.ai,
-          },
-          [frame.z.buffer],
-        )
-      },
-    )
-    if (game.isDisposed || version !== this.generation) return
-    const { points } = result
-    if (!points.length) throw new Error('Empty depth buffer')
-    const p: Patch = {
+    const patch = (r: Lift, image: string, source: Patch['source']): Patch => ({
       id: view.id,
-      world: game.world.id,
+      world: w.id,
       view,
+      points: r.points,
+      axes: r.axes,
       image,
-      points,
-      axes: result.axes,
+      source,
+      revision,
       created: Date.now(),
+    })
+    const first = await this.lift(frame, view, frame.image, true, true, signal)
+    if (!first.points.length) throw Error('Empty guide')
+    const slots = cloudSlots(w, this.pages)
+    const ref = this.patches.find((p) => p.source === 'cloud' || (!p.source && w.ai))?.image
+    await this.publish(patch(first, frame.image, 'guide'), signal)
+    let image = frame.image,
+      cloud = false
+    game.ui.status('Gaussian detail · Refining edges')
+    if (w.ai && !this.cloudPaused && slots > 0) {
+      // Persist the attempt before contacting the provider. Re-entry or a
+      // failed download must not silently create fresh cloud budget.
+      w.cloudAttempts = 8 - slots + 1
+      if (await game.persist()) {
+        signal.throwIfAborted()
+        try {
+          game.ui.status('Gaussian detail · Generating view ' + w.cloudAttempts + ' / 8')
+          image = await draw(w, view.id, frame.image, ref, signal)
+          cloud = true
+        } catch {
+          signal.throwIfAborted()
+          this.cloudPaused = true
+          game.ui.message('Cloud detail paused · Continuing with local scans')
+        }
+      } else this.cloudPaused = true
     }
-    this.patches.push(p)
-    this.layer.build(this.patches)
-    await storeView(p)
-    game.ui.status(
-      this.patches.length +
-        (this.patches.length === 1 ? ' view · ' : ' views · ') +
-        result.repaired +
-        ' repairs · ' +
-        (result.depthInferred ? 'AI depth' : 'Guide depth'),
-    )
+    if (this.lightMode && !cloud) {
+      game.ui.status('Gaussian detail · Local guide')
+      return
+    }
+    signal.throwIfAborted()
+    try {
+      // Always preserve the provider image, even when the larger depth
+      // network cannot be loaded on this device.
+      if (cloud) {
+        const generated = await this.lift(frame, view, image, true, false, signal)
+        await this.publish(patch(generated, image, 'cloud'), signal)
+        game.ui.status('Generated surfaces · Refining edges')
+        if (this.lightMode) return
+      }
+      const result = await this.lift(frame, view, image, false, !cloud, signal)
+      if (!result.points.length) throw Error('No refined samples')
+      await this.publish(patch(result, image, cloud ? 'cloud' : 'local'), signal)
+      game.ui.status(
+        this.pages.length +
+          ' views · ' +
+          result.repaired +
+          ' repairs · ' +
+          (result.depthInferred ? 'AI depth' : 'Guide depth'),
+      )
+    } catch {
+      signal.throwIfAborted()
+      this.lightMode = true
+      game.ui.status('Gaussian detail · Model unavailable')
+    }
   }
 }

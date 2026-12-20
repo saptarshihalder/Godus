@@ -123,6 +123,7 @@ async function enter(load: (signal: AbortSignal) => Promise<World>) {
   prompt.blur()
   $('notice').hidden = true
   const controller = (launch = new AbortController())
+  $('localNow').hidden = true
   $('busy').hidden = false
   $('task').textContent = 'Imagining your world…'
   let instance: Game | undefined
@@ -228,9 +229,21 @@ $('composer').onsubmit = async (e) => {
     await enter(async (signal) => {
       if (await online) {
         try {
-          return makeWorld(text, await plan(text, signal), true)
-        } catch (err) {
-          if (!signal.aborted) message((err as Error).message + ' · Starting a local world')
+          const local = new AbortController()
+          $('localNow').hidden = false
+          $('localNow').onclick = () => local.abort()
+          const timeout = AbortSignal.timeout(14000)
+          const done = AbortSignal.any([signal, local.signal, timeout])
+          $('task').textContent = 'Verifying cloud generation…'
+          const design = await plan(text, done)
+          return makeWorld(text, design, true)
+        } catch {
+          if (!signal.aborted) message('Playing locally · Scan for Gaussian detail')
+        } finally {
+          if (!signal.aborted) {
+            $('localNow').onclick = null
+            $('localNow').hidden = true
+          }
         }
       } else message('Local generation · Cloud AI is offline')
       return makeWorld(text, offlineDesign(text))
@@ -244,9 +257,9 @@ $('composer').onsubmit = async (e) => {
   $('send').setAttribute('disabled', '')
   try {
     let op = parseEdit(text)
-    if (await online) {
+    if (!Object.keys(op).length && (await online)) {
       try {
-        op = await direct(session.world, text)
+        op = await direct(session.world, text, session.events.signal)
       } catch {
         message('Director unavailable · Using local commands')
       }
@@ -292,7 +305,7 @@ panel.onclick = (e) => {
 $('help').onclick = async () => {
   modal('Exploring Godus')
   $('content').innerHTML =
-    '<p><b>Start a world</b><br>Choose a featured scene or describe a new one. Cover art previews each setting. The 3D landscape and splatted tree crowns grow as you explore.</p><p><b>Move</b><br>Drag to look or double click to capture the mouse. Use WASD to walk, Shift to sprint and F to fly. Space rises and Q descends. On touch screens use the joystick and arrows.</p><p><b>Interact</b><br>Press E to throw a stone, or use it near the main landmark to shatter it. Press Enter to type a change. Try “Flood the valley”, “बारिश करो” or “রাত হোক”.</p><p><b>Neural detail</b><br>The scan icon builds a layer of Gaussian splats from up to eight views. Overlapping cameras confirm details as you move. The pulse display counts the fused surfaces. First use downloads about 65 MB of models and runtime. In local worlds the network repairs rendered views. Cloud worlds use generated views. Toggle again to hide the layer.</p><p><b>My worlds</b><br>Worlds autosave in this browser. Use the arrow to return to the gallery. The pulse icon shows performance.</p>'
+    '<p><b>Start a world</b><br>Choose a featured scene or describe a new one. Cover art previews each setting. The 3D landscape and splatted tree crowns grow as you explore.</p><p><b>Move</b><br>Drag to look or double click to capture the mouse. Use WASD to walk, Shift to sprint and F to fly. Space rises and Q descends. On touch screens use the joystick and arrows.</p><p><b>Interact</b><br>Press E to throw a stone, or use it near the main landmark to shatter it. Press Enter to type a change. Try “Flood the valley”, “बारिश करो” or “রাত হোক”.</p><p><b>Neural detail</b><br>Scan streams nearby Gaussian splats. It can generate up to eight cloud views and keep scanning locally as you explore. Overlapping cameras confirm details as you move. The pulse display counts the fused surfaces. First use downloads roughly 36 MB for local repair, plus up to 30 MB for generated-view depth. In local worlds the network repairs rendered views. Cloud worlds use generated views. Toggle again to hide the layer.</p><p><b>My worlds</b><br>Worlds autosave in this browser. Use the arrow to return to the gallery. The pulse icon shows performance.</p>'
   const p = document.createElement('p')
   p.textContent = (await online)
     ? 'Cloud AI enabled. Creating a custom world sends your prompt and rendered reference views to Cloudflare.'

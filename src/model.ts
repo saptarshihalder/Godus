@@ -30,7 +30,7 @@ export type Edit = z.infer<typeof operation>
 export type Pose = { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean }
 export type EventLog = { at: number; prompt: string; op: Edit; where: Pose }
 export type World = {
-  version: 1
+  version: 1 | 2
   id: string
   seed: number
   prompt: string
@@ -40,6 +40,7 @@ export type World = {
   pose?: Pose
   events: EventLog[]
   ai: boolean
+  cloudAttempts?: number
 }
 export const featured = [
   {
@@ -91,7 +92,7 @@ export function random(seed: number) {
 export function makeWorld(prompt: string, design: Design, ai = false): World {
   const now = Date.now()
   return {
-    version: 1,
+    version: 2,
     id: crypto.randomUUID(),
     seed: hash(prompt),
     prompt,
@@ -145,24 +146,48 @@ export function offlineDesign(prompt: string): Design {
     r = random(hash(prompt))
   const b = /desert|mars|canyon|dune|sand|volcan/.test(p)
     ? 'ember'
-    : /snow|ice|arctic|frozen|winter/.test(p)
+    : /snow|\bice\b|arctic|frozen|winter|alpine|glacier|tundra/.test(p)
       ? 'frost'
       : /sakura|japan|cherry|lantern|neon|temple/.test(p)
         ? 'bloom'
-        : /island|ocean|sea|beach/.test(p)
+        : /island|archipelago|ocean|\bsea\b|beach|tropical/.test(p)
           ? 'isles'
           : 'rift'
-  const lm = landmark.safeParse(op.spawn)
+  // Landmarks take priority over scenery ("observatory among pine trees").
+  const nouns: [RegExp, Design['landmark']][] = [
+    [/observator|planetarium|dome|rotunda|palace|mosque/, 'dome'],
+    [/pyramid|ziggurat/, 'pyramid'],
+    [/torii|shrine|temple|gate/, 'gate'],
+    [/portal|\bring\b|stargate/, 'ring'],
+    [/spire|tower|lighthouse|castle|cathedral/, 'spire'],
+    [/viaduct|bridge|aqueduct/, 'bridge'],
+    [/giant tree|world tree|ancient tree|yggdrasil/, 'tree'],
+  ]
+  const subject = nouns
+    .map(([re, kind]) => ({ at: p.search(re), kind }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at)[0]
+  const lm = landmark.safeParse(subject?.kind ?? op.spawn)
   const template = featured.find((x) => x.design.biome === b)?.design ?? featured[0].design
   return {
     ...template,
-    name: prompt.slice(0, 40),
+    name:
+      prompt
+        .split(/\s+(?:with|among|under|surrounded|beneath|at|over|beside|in)\s+/i)[0]
+        .replace(/^(?:an?|the)\s+/i, '')
+        .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+        .slice(0, 40)
+        .trim() || 'Untitled',
     biome: b,
     landmark: lm.success ? lm.data : template.landmark,
     relief: /mountain|alpine|cliff/.test(p) ? 1.8 : 0.6 + r() * 0.8,
     foliage: /forest|jungle/.test(p) ? 1 : template.foliage,
     light: op.light ?? template.light,
-    weather: op.weather ?? template.weather,
+    weather:
+      op.weather === 'snow' && !/snowing|snowfall|storm|blizzard|flurr/.test(p)
+        ? 'clear'
+        : (op.weather ?? template.weather),
+    accent: b === 'frost' ? '#ffc672' : template.accent,
   }
 }
 export function stateOf(w: World) {

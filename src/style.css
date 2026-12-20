@@ -479,7 +479,7 @@ h2 {
   display: none;
   touch-action: none;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1250px) {
   #gameControls {
     bottom: auto;
     top: 90px;

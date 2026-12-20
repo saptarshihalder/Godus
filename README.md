@@ -4,9 +4,9 @@ A WebGPU experiment in creating explorable worlds on a student budget. Walk past
 
 [Open the training notebook in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/Godus.ipynb) · [Kaggle-compatible notebook](research/Godus.ipynb) · [Architecture and measurements](research/REPORT.md)
 
-![Concept art for The Rift](public/art/rift.png)
+![The Rift running on WebGPU](research/screens/rift-webgpu.png)
 
-*Gallery art is an illustration of each destination. The playable world uses real-time stylized geometry. The original Godus research target is a Genie 3-like experience. This release is an experimental hybrid renderer and world simulator.*
+*This screenshot shows the playable scene in Chromium using software WebGPU. Gallery art is an illustration of each destination. The playable world uses real-time stylized geometry. The original Godus research target is a Genie 3-like experience. This release is an experimental hybrid renderer and world simulator.*
 
 ## Play locally
 
@@ -26,13 +26,20 @@ Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in t
 | F or feather | Toggle flight. Use Space and Q to ascend and descend. |
 | E or hand | Throw a stone. Within 10 meters of the landmark, shatter it. |
 | Enter | Type a world event. Try “Flood the valley”, “Reverse gravity”, “Rebuild”, “बारिश करो” or “রাত হোক”. |
-| Scan | Enable or hide 3D detail. First use downloads roughly 55–65 MB. |
+| Scan | Enable or hide 3D detail. The first local repair downloads about 36 MB. Cloud depth estimation adds up to 30 MB. |
 | Pulse | See render backend, resolution, recent frame times, location, edits, canopy splats and fused surfaces. |
 | Back arrow | Save to My worlds on this device. Clearing site storage erases those saves. |
 
-**Local mode** works without an account. The optional scan reads the renderer's own RGB and depth buffers, estimates relative depth, repairs selected regions, and adds a layer of splats. Local scans cannot invent new semantic content. **Cloud mode** sends the prompt, layout and reference views to the Worker. It requests novel imagery for custom worlds. The three featured worlds always start locally. Live inference pauses after eight stored views per world or on service failure. Terrain continues to stream. Disabling a scan stops scheduling new views. Already submitted requests may consume quota.
+**Local mode** works without an account. If verification takes too long, choose **Play locally now**. The app falls back automatically after 14 seconds of waiting on the cloud planner. Recognized edits run locally. The optional scan reads the renderer's own RGB and depth buffers, estimates relative depth, repairs selected regions, and adds a layer of splats. Local scans cannot invent new semantic content. **Cloud mode** sends the prompt, layout and reference views to the Worker. It requests novel imagery for custom worlds. The three featured worlds always start locally. Cloud image generation pauses after eight attempts per world or on service failure. Local scans can continue up to 64 archived camera views, subject to available storage. Terrain continues to stream. Disabling a scan stops scheduling new views. Already submitted requests may consume quota.
 
-## Gaussian rendering
+## Ray tracing and Gaussian rendering
+
+Try *An alpine observatory surrounded by snowy pine trees at sunset*. Approach one of the spiral sculptures. Move sideways so the foreground crosses the skyline. The spiral pair, dome and portal lip use bounded signed-distance ray tracing with surface normals, sky highlights and optional self-shadows. The rest of the world uses rasterized geometry. If frame times rise, the renderer drops secondary rays and lowers resolution. The solid surfaces remain visible when a Gaussian becomes too large or distorted to trust.
+
+The view archive uses a small table of camera positions to load two to four nearby scans. Capture starts with analytic geometry and color, with no model download on that path. The browser then refines uncertain regions. The diagnostic panel shows resident scans separately from saved views. Saves stay in this browser and origin. IndexedDB v1 saves migrate when opened with the new client.
+
+
+![The alpine observatory rendered on WebGPU](research/screens/observatory-webgpu.png)
 
 Every world gets a local Gaussian layer on nearby tree crowns. **Scan** adds a second layer fitted to captured surfaces. Walk around the first landmark, rotate to see it from the side, then return. Use **Pulse** to see the number of reconstructed Gaussians and the subset fused across independent views. Toggle **Scan** to compare against the base landscape. The tree layer stays visible.
 
@@ -68,11 +75,10 @@ To update an **already claimed** Worker called `godus-preview` that already has 
 ```sh
 npx wrangler whoami
 npm ci
-npm run build
-npx wrangler deploy --env="" --name godus-preview --keep-vars
+npm run deploy:claimed
 ```
 
-Use the production configuration above for this update. Deploying with `--env preview` would remove the AI binding. Verify `/api/config` on the deployed host and create a custom world to check inference.
+The claimed deployment command checks for an existing Worker before using the production bindings and preserving dashboard variables. You can also choose **godus-preview** when manually running the GitHub workflow with Cloudflare deployment credentials configured. Deploying with `--env preview` would remove the AI binding. Verify `/api/config` on the deployed host and create a custom world to check inference.
 
 ### Requests and budget
 
@@ -90,4 +96,4 @@ The budget is a conservative estimate. A 512² output and two 512² inputs curre
 
 ## Credits
 
-Original concept by Saptarshi Halder. The three gallery illustrations were generated for this project. The included repair weights were trained with the accompanying synthetic generator. Browser inference uses ONNX Runtime Web and a pinned [Depth Anything V2 Small ONNX conversion](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d) fetched from Hugging Face on demand. The depth model is Apache 2.0. Third-party packages and hosted AI services retain their own licenses and terms.
+Original concept by Saptarshi Halder. Five [Poly Haven material maps](public/materials/CREDITS.txt) are bundled under CC0. The three gallery illustrations were generated for this project. The included repair weights were trained with the accompanying synthetic generator. Browser inference uses ONNX Runtime Web and a pinned [Depth Anything V2 Small ONNX conversion](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d) fetched from Hugging Face on demand. The depth model is Apache 2.0. Third-party packages and hosted AI services retain their own licenses and terms.

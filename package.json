@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "tsx --test tests/*.test.ts",
     "deploy": "npm run build && wrangler deploy --env=\"\"",
+    "deploy:claimed": "npm run build && wrangler deployments list --env=\"\" --name godus-preview && wrangler deploy --env=\"\" --name godus-preview --keep-vars",
     "check:worker": "wrangler deploy --env=\"\" --dry-run",
     "bench": "tsx tests/bench.ts",
     "e2e": "playwright test",

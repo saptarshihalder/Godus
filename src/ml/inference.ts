@@ -23,12 +23,16 @@ async function bytes(url: string) {
 }
 async function assemble(name: string) {
   const parts: string[] = await (await fetch(runtime + name + '.json')).json()
-  const files = await Promise.all(parts.map((s) => bytes(runtime + s)))
-  const buffer = new Uint8Array(files.reduce((a, b) => a + b.length, 0))
-  let offset = 0
-  for (const b of files) {
-    buffer.set(b, offset)
-    offset += b.length
+  // Release each chunk before fetching the next one. Do not materialize
+  // a second complete copy of the model alongside the assembled buffer.
+  const last = await bytes(runtime + parts[parts.length - 1])
+  const unit = 4 * 1024 * 1024
+  const buffer = new Uint8Array((parts.length - 1) * unit + last.length)
+  buffer.set(last, (parts.length - 1) * unit)
+  for (let i = 0; i < parts.length - 1; i++) {
+    const block = await bytes(runtime + parts[i])
+    if (block.length !== unit) throw Error('Truncated inference chunk')
+    buffer.set(block, i * unit)
   }
   return buffer
 }
@@ -88,18 +92,19 @@ interface Work {
   previousView?: Location
   local: boolean
   image: string
+  draft?: boolean
   depth: Uint16Array
   matrix: number[]
   previous?: Float32Array
 }
-async function lift({ image, depth, matrix: m, previous, view, previousView, local }: Work) {
+async function lift({ image, depth, matrix: m, previous, view, previousView, local, draft }: Work) {
   const ctx = new OffscreenCanvas(N, N).getContext('2d', { willReadFrequently: true })!
   const bitmap = await createImageBitmap(
     new Blob([Uint8Array.from(atob(image), (x) => x.charCodeAt(0))]),
   )
   let sample: ((i: number) => number) | undefined
   try {
-    sample = await predict(ctx, bitmap)
+    if (!local && !draft) sample = await predict(ctx, bitmap)
   } catch (e) {
     console.warn('Using rendered guide depth', e)
   }
@@ -154,7 +159,7 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
     }
   // When running locally, reproject the last sparse scan and fill unmatched edges
   // using a lower-resolution guide. Retain original samples for verification.
-  const low = local ? ctx.createImageData(64, 64) : undefined
+  const low = local && !draft ? ctx.createImageData(64, 64) : undefined
   if (low) {
     ctx.drawImage(ctx.canvas, 0, 0, 512, 512, 0, 0, 64, 64)
     low.data.set(ctx.getImageData(0, 0, 64, 64).data)
@@ -173,7 +178,7 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
     }
   }
   let repaired = 0
-  for (const [tile] of [...tiles].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+  for (const [tile] of [...tiles].sort((a, b) => b[1] - a[1]).slice(0, draft ? 0 : 5)) {
     const x = new Float32Array(12 * area)
     const at = (i: number) =>
       Math.floor(tile / 8) * T * N + (tile % 8) * T + Math.floor(i / T) * N + (i % T)
@@ -239,7 +244,7 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
 }
 self.onmessage = async ({ data }: MessageEvent<Work>) => {
   try {
-    if (!ort) await init()
+    if (!data.draft && !ort) await init()
     const result = await lift(data)
     postMessage(result, { transfer: [result.points.buffer, result.axes.buffer] })
   } catch (e) {

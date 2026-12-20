@@ -17,7 +17,7 @@ import {
   smoothstep,
 } from 'three/tsl'
 import { random, type World, stateOf } from '../model'
-import { Batch, palettes } from './land'
+import { palettes } from './land'
 const { PI, cos, sin: S } = Math
 function skyMap() {
   const el = document.createElement('canvas')
@@ -46,14 +46,67 @@ function skyMap() {
   return t
 }
 import { texture } from 'three/tsl'
+// A closed radial heightfield with ridged octaves. Continuing a ridge down
+// the slope produces crags instead of stacking disconnected pyramids.
+function ridge(w: World, layer: number) {
+  const sections = 416,
+    rows = 19
+  const geo = new T.PlaneGeometry(1, 1, sections, rows)
+  const positions = geo.attributes.position,
+    colors = []
+  const base = new T.Color(palettes[w.design.biome][2]),
+    seed = (w.seed % 100) * 0.1 + layer * 25
+  const snow = w.design.biome !== 'ember' && w.design.biome !== 'isles'
+  for (let i = 0; i <= sections; i++) {
+    const a = (i / sections) * PI * 2,
+      phi = a + seed
+    const elevation =
+      28 +
+      24 * S(phi * 3) +
+      13 * S(phi * 9) +
+      8 * S(phi * 16) +
+      26 * Math.abs(S(7 * phi)) +
+      8 * S(32 * phi) +
+      5 * S(57 * phi) +
+      3 * S(107 * phi)
+    for (let j = 0; j <= rows; j++) {
+      const t = j / rows
+      const ridge = Math.abs(S(phi * 41 + 2 * S(phi * 11) + t * 4)) + 0.6 * S(phi * 81 + t * 5)
+      const radius = 148 + layer * 36 + 42 * t + 11 * ridge + 13 * S(phi * 7)
+      const h = -24 + (elevation * 0.84 + layer * 29 + 17 * ridge) * t + S(135 * phi + t * 7) * 2.4
+      positions.setXYZ(i + j * (sections + 1), radius * S(a), h, radius * cos(a))
+      const c = base.clone().multiplyScalar(0.38 + 0.07 * ridge)
+      if (snow) c.lerp(new T.Color(0xe4e6e7), T.MathUtils.smoothstep(h + ridge * 15, 44, 66))
+      colors.push(...c.toArray())
+    }
+  }
+  // Match PlaneGeometry row-major vertex order.
+  const rgb = new Float32Array(colors.length)
+  for (let i = 0; i <= sections; i++)
+    for (let j = 0; j <= rows; j++)
+      for (let k = 0; k < 3; k++)
+        rgb[3 * (j * (sections + 1) + i) + k] = colors[3 * (i * (rows + 1) + j) + k]
+  geo.setAttribute('color', new T.BufferAttribute(rgb, 3))
+  geo.computeVertexNormals()
+  return new T.Mesh(
+    geo,
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true }),
+  )
+}
 export class Atmosphere {
   sky = new T.Group()
   waterLevel = 0
   surfaceTint = new T.Color()
   private target = {
-    horizon: new T.Color(), zenith: new T.Color(), tint: new T.Color(),
-    sun: new T.Color(), ambient: new T.Color(),
-    night: 0, density: 0, sunlight: 0, skylight: 0,
+    horizon: new T.Color(),
+    zenith: new T.Color(),
+    tint: new T.Color(),
+    sun: new T.Color(),
+    ambient: new T.Color(),
+    night: 0,
+    density: 0,
+    sunlight: 0,
+    skylight: 0,
   }
   sun = new T.DirectionalLight(0xffe4be, 2.25)
   ambient = new T.HemisphereLight(0xfffaff, 0xfac49a, 1.69)
@@ -91,8 +144,8 @@ export class Atmosphere {
     const base = mix(this.horizon, this.zenith, smoothstep(0, 0.78, elev))
     const clouds = mix(
       base,
-      vec3(1, 0.965, 0.9).mul(float(1).sub(this.night.mul(0.88))),
-      smoothstep(0.48, 0.7, cloud).mul(smoothstep(0.01, 0.2, elev)),
+      mix(this.horizon, vec3(1, 0.965, 0.9), 0.66).mul(float(1).sub(this.night.mul(0.88))),
+      smoothstep(0.39, 0.81, cloud).mul(smoothstep(0.01, 0.2, elev)),
     )
     const stars = fract(sin(dot(uv().mul(1700).floor(), vec2(45.32, 74.91))).mul(32849)).step(0.997)
     mat.colorNode = clouds
@@ -101,30 +154,7 @@ export class Atmosphere {
     const dome = new T.Mesh(new T.SphereGeometry(425, 54, 34), mat)
     dome.renderOrder = -10
     this.sky.add(dome)
-    const r = random(w.seed),
-      b = new Batch()
-    for (let i = 0; i < 132; i++) {
-      const a = i * 2.4,
-        R = 118 + r() * 100,
-        h = 22 + r() ** 2 * 90
-      const x = R * cos(a),
-        z = R * S(a)
-      b.add(
-        'cone',
-        new T.Color(palettes[w.design.biome][2]).multiplyScalar(0.4 + r() * 0.45),
-        x,
-        h * 0.27 - 12,
-        z,
-        27 + r() * 26,
-        h,
-        38,
-        a,
-        r() * 0.36 - 0.18,
-      )
-      if (h > 75 && w.design.biome !== 'ember')
-        b.add('cone', '#e1e9e9', x, h * 0.67 - 12, z, 9, h * 0.215, 9, a)
-    }
-    this.sky.add(b.build())
+    this.sky.add(ridge(w, 0), ridge(w, 1))
     if (w.design.biome === 'ember') {
       const planet = new T.Mesh(
         new T.SphereGeometry(56, 45, 24),
@@ -189,11 +219,11 @@ export class Atmosphere {
     const overcast = s.weather === 'rain' || s.weather === 'mist'
     const goal = this.target
     goal.night = n ? 1 : 0
-    goal.horizon.set(n ? '#8a779e' : overcast ? '#b3c0c5' : d ? '#ffcc86' : '#d9ecff')
-    goal.zenith.set(n ? '#0b153e' : overcast ? '#4a697d' : d ? '#934948' : '#2674b5')
+    goal.horizon.set(n ? '#8a779e' : overcast ? '#b3c0c5' : d ? '#ffcc86' : '#d2e2e7')
+    goal.zenith.set(n ? '#0b153e' : overcast ? '#4a697d' : d ? '#934948' : '#165484')
     goal.tint.set(n ? '#a8b5ed' : overcast ? '#d2e0ef' : d ? '#ffd4ac' : '#ffffff')
     this.waterTint.value.set(palettes[this.w.design.biome][6])
-    goal.density = s.weather === 'mist' ? 0.033 : s.weather === 'rain' ? 0.016 : 0.0087
+    goal.density = s.weather === 'mist' ? 0.033 : s.weather === 'rain' ? 0.016 : 0.0059
     goal.sun.set(n ? '#bab2ff' : d ? '#ffab63' : '#ffe7b8')
     goal.ambient.set(n ? '#c09dff' : d ? '#ffd6c7' : '#dbefff')
     goal.sunlight = n ? 1.45 : overcast ? 1.5 : 3.85
@@ -236,7 +266,7 @@ export class Atmosphere {
     })
     if (!this.rain.visible) return
     const snow = this.current.weather === 'snow',
-      m = new T.Matrix4().makeScale(snow ? 5 : 1, snow ? 0.12 : 1, snow ? 5 : 1)
+      m = new T.Matrix4().makeScale(snow ? 1.7 : 0.58, snow ? 0.053 : 0.78, snow ? 1.7 : 0.58)
     for (let i = 0; i < this.rain.count; i++) {
       const x = ((i * 3.713) % 20) - 10,
         z = ((i * 7.169) % 20) - 10

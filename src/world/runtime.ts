@@ -6,6 +6,7 @@ import { height, chunk, grid, structure, dispose, Batch } from './land'
 import { time, uv, texture, vec2, vec3, mix, smoothstep } from 'three/tsl'
 import { Dreamer } from './dreamer'
 import { canopy } from './canopy'
+import { Sculptures } from './sculpture'
 import { ease } from './surface'
 import { save } from '../storage'
 
@@ -23,6 +24,7 @@ export class Game {
   chunks = new Map<string, ReturnType<typeof chunk>>()
   gaussianDecor = new Set<T.Mesh>()
   private crowns = new Map<T.Group, ReturnType<typeof canopy>>()
+  sculptures!: Sculptures
   main!: T.Group
   keys = new Set<string>()
   look = new T.Vector2()
@@ -31,6 +33,8 @@ export class Game {
   events = new AbortController()
   time = 0
   fps = 0
+  private slowFrames = 0
+  private software = false
   scale = 1
   gpu = false
   frame = 0
@@ -65,13 +69,23 @@ export class Game {
       return
     }
     this.gpu = !!(this.renderer.backend as unknown as { isWebGPUBackend: boolean }).isWebGPUBackend
+    const adapter = (this.renderer.backend as unknown as { device?: GPUDevice }).device?.adapterInfo
+    this.software = !!adapter?.isFallbackAdapter
+    if (this.software) this.scale = 0.74
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     this.sky = new Atmosphere(w, scene)
-    this.main = structure(w.design.landmark, w.design)
+    this.main = structure(w.design.landmark, w.design, 1, true)
     this.main.position.set(0, height(w, 0, -28), -28)
-    scene.add(this.main)
+    this.sculptures = new Sculptures(w)
+    this.sculptures.tint.value.copy(this.sky.surfaceTint)
+    if (this.software) {
+      this.sky.sun.shadow.mapSize.set(512, 512)
+      this.sculptures.shadows.value = 0
+    }
+    scene.add(this.main, this.sculptures.root)
+    this.sculptures.root.visible = !stateOf(w).broken
     this.main.visible = !stateOf(w).broken
     this.sky.waterLevel = stateOf(w).flood ? 3.7 : 0
     for (const e of w.events) if (e.op.spawn) this.spawn(e.op.spawn, e.where)
@@ -411,7 +425,7 @@ export class Game {
     this.sky.apply()
     if (op.broken && this.main.visible)
       for (let i = 0; i < 20; i++) this.toss(6 * sin(i), 5 + i * 0.7, -28, 4)
-    this.main.visible = !this.sky.current.broken
+    this.sculptures.root.visible = this.main.visible = !this.sky.current.broken
     if (op.spawn) this.spawn(op.spawn, this.pose)
     if (op.gravity === 'reverse')
       for (let i = 0; i < 9; i++)
@@ -438,6 +452,9 @@ export class Game {
     this.time += dt
     this.stream()
     this.sky.tick(this.time, dt, this.camera.position)
+    this.sculptures.tint.value.copy(this.sky.surfaceTint)
+    if (this.fps > 0 && this.fps < 22) this.sculptures.shadows.value = 0
+    if (!this.software && this.fps > 34) this.sculptures.shadows.value = 1
     this.move(dt)
     if (this.bodies.length) {
       const g = this.sky.current.gravity
@@ -457,11 +474,23 @@ export class Game {
     }
     for (const layer of this.crowns.values()) {
       layer.tint.value.copy(this.sky.surfaceTint)
-      layer.fade.value += (1-layer.fade.value)*ease(dt, 0.19)
+      layer.fade.value += (1 - layer.fade.value) * ease(dt, 0.19)
     }
     this.renderer.render(this.scene, this.camera)
     this.dreamer?.tick(dt)
     if (this.dirty && this.time - this.lastSave > 3) this.persist()
+    // Catch sustained stalls in a few frames. A single cold shader compile
+    // or tab wake should not knock down quality for the next 30 frames.
+    if (elapsed > 62 && elapsed < 5000) this.slowFrames++
+    else this.slowFrames = 0
+    if (this.slowFrames >= 5) {
+      this.slowFrames = 0
+      this.sculptures.shadows.value = 0
+      if (this.scale > 0.56) {
+        this.scale = max(0.55, this.scale - 0.15)
+        this.resize()
+      }
+    }
     this.frameTimes.push(elapsed)
     if (this.frameTimes.length >= 30) {
       const times = this.frameTimes.sort((a, b) => a - b)
@@ -476,9 +505,12 @@ export class Game {
           (this.gpu ? 'WebGPU' : 'WebGL 2') + ' · ' + el.width + ' × ' + el.height,
           this.fps.toFixed(1) + ' fps · p95 ' + times[28].toFixed(1) + ' ms',
           this.chunks.size + ' chunks · ' + this.world.events.length + ' edits',
+          'SDF rays · ' + (this.sculptures.shadows.value ? 'soft shadows' : 'primary hits'),
           this.dreamer?.summary() ?? '',
-          [...this.crowns.values()].reduce((n,c) =>
-            n + c.mesh.geometry.attributes.position.count / 4, 0) + ' canopy splats',
+          [...this.crowns.values()].reduce(
+            (n, c) => n + c.mesh.geometry.attributes.position.count / 4,
+            0,
+          ) + ' canopy splats',
           'XYZ  ' + [this.pose.x, this.pose.y, this.pose.z].map((v) => v.toFixed(1)).join('  '),
         ].join('\n')
       }
