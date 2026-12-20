@@ -13,6 +13,7 @@ import { ease } from './surface'
 import { save } from '../storage'
 
 const rapier = RAPIER.init()
+const projectileRadius = 0.15
 const { min, max, sin, cos, PI } = Math
 type Signals = { message: (s: string) => void; status: (s: string) => void; fly: (f: boolean) => void }
 export class Game {
@@ -446,19 +447,33 @@ export class Game {
   toss(x: number, y: number, z: number, power: number) {
     this.makeRoom()
     const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z))
-    this.physics.createCollider(RAPIER.ColliderDesc.ball(0.31).setRestitution(0.65), body)
+    this.physics.createCollider(RAPIER.ColliderDesc.ball(projectileRadius).setRestitution(0.65), body)
+    const horizontal = cos(this.pose.pitch) * power
     body.setLinvel(
       {
-        x: -sin(this.pose.yaw) * power + sin(y),
-        z: -cos(this.pose.yaw) * power + cos(x),
+        x: -sin(this.pose.yaw) * horizontal,
+        z: -cos(this.pose.yaw) * horizontal,
         y: 4 + power * sin(this.pose.pitch),
       },
       true,
     )
-    const obj = new T.Mesh(
-      new T.IcosahedronGeometry(0.31, 1),
-      new T.MeshLambertMaterial({ color: this.world.design.accent, flatShading: true }),
+    body.setAngvel({ x: 2, y: 4, z: 1 }, true)
+    const obj = new T.Group()
+    obj.position.set(x, y, z)
+    const core = new T.Mesh(
+      new T.SphereGeometry(0.102, 20, 12),
+      new T.MeshLambertMaterial({
+        color: this.world.design.accent,
+        emissive: this.world.design.accent,
+        emissiveIntensity: 0.22,
+      }),
     )
+    const band = new T.Mesh(
+      new T.TorusGeometry(projectileRadius - 0.012, 0.012, 6, 32),
+      new T.MeshLambertMaterial({ color: '#68452a' }),
+    )
+    band.rotation.x = Math.PI * 0.27
+    obj.add(core, band)
     this.bodies.push({ body, obj })
     this.scene.add(obj)
   }
@@ -467,7 +482,10 @@ export class Game {
       this.edit({ broken: true }, 'Break landmark')
       this.ui.message('Landmark shattered · Type “rebuild” to restore')
     } else {
-      this.toss(this.pose.x, this.pose.y, this.pose.z, 13)
+      // Start at arm's reach in camera space. Launching from the eye
+      // briefly fills the whole display, particularly at high frame rates.
+      const hand = this.camera.localToWorld(new T.Vector3(0.34, -0.22, -1.55))
+      this.toss(hand.x, hand.y, hand.z, 13)
       this.ui.message('Thrown · Move closer to the landmark to break it')
     }
   }
@@ -516,7 +534,7 @@ export class Game {
       this.physics.step()
       for (const { obj, body, rubble } of this.bodies) {
         obj.quaternion.copy(body.rotation())
-        const clearance = rubble ? bottomOffset(rubble, obj.quaternion) : 0.32
+        const clearance = rubble ? bottomOffset(rubble, obj.quaternion) : projectileRadius
         const v = body.linvel(),
           p = body.translation(),
           floor = max(height(this.world, p.x, p.z), this.sky.waterLevel) + clearance
@@ -530,6 +548,12 @@ export class Game {
           )
         }
         obj.position.copy(body.translation())
+        if (!rubble) {
+          // A flying player can overtake the throw or cross its return path.
+          const distance = obj.position.distanceTo(this.camera.position)
+          obj.scale.setScalar(T.MathUtils.smoothstep(distance, 0.36, 1.4))
+          obj.visible = distance > 0.36
+        }
       }
     }
     for (const layer of this.crowns.values()) {

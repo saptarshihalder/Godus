@@ -61,11 +61,15 @@ Every scan fragment must pass the hardware depth test and have a nearby opaque s
 
 ### Interaction check
 
-| Before the depth fix | After the depth fix and display filter |
+| Before the depth fix | After the depth, edge and throw fixes |
 | --- | --- |
 | ![Streaks across empty sky and the bridge](screens/scan-before.png) | ![Clear sky and bridge during the turn](screens/scan-after.png) |
 
-On the first bridge in The Rift, enable Scan, wait for local repair, walk forward while dragging right, then press E to throw. The orange ball is the projectile. Look through the ring and above the path for misplaced brown patches. These captures use separate runs of the same interaction in Chromium with software WebGPU. Frame timing can differ. The browser tests also inject a valid surface sample, a floating sample and an oversized one, toggle the scan off and on, and approach the surface.
+On the first bridge in The Rift, enable Scan, wait for local repair, walk forward while dragging right, then press E to throw. The orange projectile now starts in front of the camera and shrinks if the player flies into it. Look through the ring and above the path for misplaced brown patches. These captures use separate runs of the same interaction in Chromium with software WebGPU. Frame timing can differ. The browser tests also inject a valid surface sample, a floating sample and an oversized one, toggle the scan off and on, and approach the surface.
+
+| Destroy the landmark | Rebuild and switch to night |
+| --- | --- |
+| ![Original stone sections separate during the collapse](screens/ring-fracture.png) | ![Rebuilt ring without leftover rubble](screens/ring-rebuild.png) |
 
 ### Local agreement and gluing
 
