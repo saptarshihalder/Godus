@@ -1,13 +1,14 @@
 import * as T from 'three/webgpu'
-import { positionView } from 'three/tsl'
+import { positionView, vec3 } from 'three/tsl'
 import { draw } from '../api'
 import { views, storeView } from '../storage'
-import { height, dispose } from './land'
-import { selectView, confirm, type Anchor, type Patch } from './frontier'
+import { height } from './land'
+import { GaussianLayer } from './splat-renderer'
+import { side as N } from './surface'
+import { selectView, type Anchor, type Patch } from './frontier'
 import type { Game } from './runtime'
 import type { Edit } from '../model'
 
-const N = 512
 async function guide(game: Game, a: Anchor) {
   const { renderer, scene, sky } = game
   const cam = new T.PerspectiveCamera(90, 1, 0.1, 160)
@@ -16,7 +17,11 @@ async function guide(game: Game, a: Anchor) {
   const target = new T.RenderTarget(N, N, { type: T.UnsignedByteType, colorSpace: T.SRGBColorSpace })
   const depth = new T.RenderTarget(N, N, { type: T.UnsignedByteType })
   const material = new T.MeshBasicNodeMaterial({ fog: false })
-  material.colorNode = positionView.z.negate().div(128)
+  const code = positionView.z.negate().div(128).clamp(0,1).mul(65535).add(0.5).floor()
+  const high = code.div(256).floor()
+  material.colorNode = vec3(high, code.sub(high.mul(256)), 0).div(255)
+  const previousColor = renderer.getClearColor(new T.Color())
+  const previousAlpha = renderer.getClearAlpha()
   const read = (t: T.RenderTarget) => {
     renderer.setRenderTarget(t)
     renderer.render(scene, cam)
@@ -27,7 +32,8 @@ async function guide(game: Game, a: Anchor) {
     sky.rain,
     sky.water,
     ...game.bodies.map((o) => o.obj),
-    ...Array.from(game.dreamer?.meshes.values() ?? []),
+    ...game.gaussianDecor,
+    game.dreamer!.layer.root,
   ]
   const prev = hidden.map((o) => o.visible)
   hidden.forEach((o) => (o.visible = false))
@@ -35,9 +41,11 @@ async function guide(game: Game, a: Anchor) {
   try {
     const color = read(target)
     sky.sky.visible = false
+    renderer.setClearColor(0x000000, 1)
     scene.overrideMaterial = material
     pending = Promise.all([color, read(depth)])
   } finally {
+    renderer.setClearColor(previousColor, previousAlpha)
     scene.overrideMaterial = null
     sky.sky.visible = true
     hidden.forEach((o, i) => (o.visible = prev[i]))
@@ -46,13 +54,13 @@ async function guide(game: Game, a: Anchor) {
   try {
     const [rgb, d] = await pending
     const pixels = new ImageData(N, N),
-      z = new Uint8Array(N * N)
+      z = new Uint16Array(N * N)
     const bytes = new Uint8Array(rgb.buffer, rgb.byteOffset, rgb.byteLength),
       db = new Uint8Array(d.buffer, d.byteOffset, d.byteLength)
     for (let y = 0; y < N; y++) {
       const off = (game.gpu ? y : N - y - 1) * N * 4
       pixels.data.set(bytes.subarray(off, off + N * 4), y * N * 4)
-      for (let x = 0; x < N; x++) z[y * N + x] = db[off + x * 4]
+      for (let x = 0; x < N; x++) z[y * N + x] = db[off + x * 4] * 256 + db[off + x * 4 + 1]
     }
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = N
@@ -68,43 +76,6 @@ async function guide(game: Game, a: Anchor) {
     material.dispose()
   }
 }
-function splats(p: Patch, confirmed: boolean) {
-  const material = new T.MeshBasicMaterial({
-    transparent: true,
-    opacity: confirmed ? 0.93 : 0.67,
-    side: T.DoubleSide,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-  })
-  const el = document.createElement('canvas')
-  el.width = el.height = 32
-  const ctx = el.getContext('2d')!,
-    fade = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
-  fade.addColorStop(0, 'white')
-  fade.addColorStop(0.42, '#ffffffcc')
-  fade.addColorStop(1, '#ffffff00')
-  ctx.fillStyle = fade
-  ctx.fillRect(0, 0, 32, 32)
-  material.map = new T.CanvasTexture(el)
-  const mesh = new T.InstancedMesh(new T.PlaneGeometry(), material, p.points.length / 7)
-  const transform = new T.Object3D(),
-    color = new T.Color()
-  transform.rotation.set(-0.09, p.view.yaw, 0, 'YXZ')
-  const pts = p.points
-  let n = 0
-  for (let i = 0; i < pts.length; i += 7) {
-    if (Boolean(p.confirmed[i / 7]) !== confirmed) continue
-    transform.position.fromArray(pts, i)
-    transform.scale.setScalar(Math.abs(pts[i + 6]))
-    transform.updateMatrix()
-    mesh.setMatrixAt(n, transform.matrix)
-    mesh.setColorAt(n++, color.fromArray(pts, i + 3).convertSRGBToLinear())
-  }
-  mesh.count = n
-  mesh.computeBoundingSphere()
-  return mesh
-}
 export class Dreamer {
   patches: Patch[] = []
   loaded = false
@@ -114,15 +85,17 @@ export class Dreamer {
   worker?: Worker
   abort = new AbortController()
   generation = 0
-  meshes = new Map<Patch, T.Group>()
+  layer: GaussianLayer
   constructor(private game: Game) {
-    this.enabled = game.world.ai
+    this.layer = new GaussianLayer(game.camera, game.ui.message)
+    this.layer.root.visible = this.enabled = game.world.ai
+    game.scene.add(this.layer.root)
     views(game.world.id)
       .then((data) => {
         if (game.isDisposed) return
         this.patches = data
         this.loaded = true
-        if (this.enabled) for (const p of data) this.paint(p)
+        if (this.enabled) this.layer.build(data)
       })
       .catch(() => {
         this.loaded = true
@@ -131,7 +104,7 @@ export class Dreamer {
   toggle() {
     this.enabled = !this.enabled
     if (this.enabled) {
-      for (const p of this.patches) if (!this.meshes.has(p)) this.paint(p)
+      if (!this.layer.count) this.layer.build(this.patches)
       this.next = 0
       if (this.patches.length >= 8) this.game.ui.status(this.summary())
       this.game.ui.message(
@@ -141,55 +114,39 @@ export class Dreamer {
       )
     } else {
       this.generation++
-      this.meshes.forEach((g) => (g.visible = false))
+      this.layer.root.visible = false
       this.game.ui.status('Neural detail off')
     }
   }
   stop() {
     this.abort.abort()
     this.worker?.terminate()
+    this.layer.stop()
   }
   summary() {
-    return (
-      this.patches.length +
-      ' views · ' +
-      this.patches.reduce((n, p) => n + p.confirmed.reduce((a, b) => a + b, 0), 0) +
-      ' stable splats'
-    )
+    return this.patches.length + ' views · ' + this.layer.count +
+      ' Gaussians · ' + this.layer.stable + ' fused'
   }
   invalidate(op: Edit) {
     if (op.broken !== undefined || op.spawn) {
       this.generation++
+      const pose = this.game.pose
+      const x = pose.x - 6 * Math.sin(pose.yaw), z = pose.z - 6 * Math.cos(pose.yaw)
       for (const p of this.patches) {
-        const node = this.meshes.get(p)
-        // Geometry edits invalidate projections near the modified landmark.
-        const pose = this.game.pose
-        const x = op.spawn ? pose.x - 6 * Math.sin(pose.yaw) : 0,
-          z = op.spawn ? pose.z - 6 * Math.cos(pose.yaw) : -28
-        for (let i = 0; i < p.points.length; i += 7)
-          if (Math.hypot(p.points[i] - x, p.points[i + 2] - z) < (op.spawn ? 5 : 14)) p.points[i + 6] = 0
-        if (node) this.paint(p)
+        for (let i = 0; i < p.points.length; i += 7) {
+          const px = p.points[i], pz = p.points[i+2]
+          if ((op.broken !== undefined && Math.hypot(px,pz+28) < 16) ||
+              (op.spawn && Math.hypot(px-x,pz-z) < 6)) p.points[i+6] = 0
+        }
         void storeView(p).catch(() => {})
       }
+      this.layer.build(this.patches, true)
     }
   }
-  paint(p: Patch) {
-    const old = this.meshes.get(p)
-    if (old) dispose(old)
-    const g = new T.Group()
-    g.add(splats(p, false), splats(p, true))
-    g.visible = this.enabled
-    this.meshes.set(p, g)
-    this.game.scene.add(g)
-  }
-  tick() {
+  tick(dt: number) {
     const game = this.game
+    this.layer.update(this.enabled, dt, game.sky.surfaceTint)
     if (!this.enabled || !this.loaded) return
-    for (const [p, g] of this.meshes) {
-      g.visible = Math.hypot(game.pose.x - p.view.x, game.pose.z - p.view.z) < 95
-      const provisional = g.children[0] as T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>
-      provisional.material.opacity = 0.67 * Math.max(0, 1 - (Date.now() - p.created) / 180000)
-    }
     if (this.busy || this.next > game.time || this.patches.length >= 8) return
     this.next = game.time + 4
     const a = selectView(
@@ -226,7 +183,7 @@ export class Dreamer {
     signal.throwIfAborted()
     this.worker ??= new Worker(new URL('../ml/inference.ts', import.meta.url), { type: 'module' })
     const previous = this.patches.at(-1)
-    const result = await new Promise<{ points: Float32Array; repaired: number; depthInferred: boolean }>(
+    const result = await new Promise<{ points: Float32Array; axes: Float32Array; repaired: number; depthInferred: boolean }>(
       (resolve, reject) => {
         const worker = this.worker!
         worker.onmessage = (e) => (e.data.error ? reject(new Error(e.data.error)) : resolve(e.data))
@@ -255,16 +212,11 @@ export class Dreamer {
       view,
       image,
       points,
-      confirmed: new Uint8Array(points.length / 7),
+      axes: result.axes,
       created: Date.now(),
     }
-    for (const old of this.patches) {
-      confirm(old, p)
-      this.paint(old)
-      void storeView(old).catch(() => {})
-    }
     this.patches.push(p)
-    this.paint(p)
+    this.layer.build(this.patches)
     await storeView(p)
     game.ui.status(
       this.patches.length +

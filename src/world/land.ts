@@ -151,6 +151,7 @@ export class Batch {
 function tree(b: Batch, d: Design, x: number, y: number, z: number, h: number, r: () => number) {
   const p = palettes[d.biome],
     pink = d.biome === 'bloom'
+  let spread = 0.55
   b.add('cylinder', '#48332a', x, y + h * 0.32, z, h * 0.055, h * 0.66, h * 0.055)
   if (pink) {
     for (let i = 0; i < 5; i++) {
@@ -183,6 +184,7 @@ function tree(b: Batch, d: Design, x: number, y: number, z: number, h: number, r
     }
   } else {
     const wide = r() > 0.5 ? 0.245 : 0.145
+    spread = wide
     for (let j = 0; j < 5; j++) {
       const radius = wide * h * (1 - j * 0.165)
       b.add(
@@ -199,6 +201,7 @@ function tree(b: Batch, d: Design, x: number, y: number, z: number, h: number, r
       )
     }
   }
+  return spread
 }
 export function structure(kind: NonNullable<Edit['spawn']>, design: Design, scale = 1) {
   const b = new Batch(),
@@ -299,13 +302,13 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
       z = cz + pos.getZ(k),
       y = height(w, x, z)
     pos.setXYZ(k, x, y, z)
-    const shade = noise(x * 0.28, z * 0.28, s)
+    const shade = noise(x * 0.28, z * 0.28, w.seed)
     const slope = abs(height(w, x + 1, z) - y) + abs(height(w, x, z + 1) - y)
     const c = new T.Color(p[1])
       .lerp(new T.Color(p[0]), shade)
       .lerp(new T.Color(p[2]), smooth((slope - 0.38) * 2))
     if (abs(x) < 1.6 || y < 0.3) c.lerp(new T.Color(p[3]), 0.8)
-    c.multiplyScalar(0.78 + 0.24 * noise(x * 2, z * 2, s))
+    c.multiplyScalar(0.78 + 0.24 * noise(x * 2, z * 2, w.seed))
     colors.push(...c.toArray())
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
@@ -315,10 +318,11 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
   tex.userData.reuse = false
   const ground = new T.Mesh(
     geo,
-    new T.MeshLambertMaterial({ map: tex, vertexColors: true, flatShading: true }),
+    new T.MeshLambertMaterial({ map: tex, vertexColors: true, flatShading: false }),
   )
   ground.receiveShadow = true
   ground.castShadow = true
+  const canopies: { x: number; y: number; z: number; h: number; spread: number }[] = []
   const blockers: { x: number; z: number; r: number }[] = []
   for (let n = 0; n < 128; n++) {
     const x = cx + (r() - 0.5) * size,
@@ -327,7 +331,8 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
     if (abs(x) < 3.2 || y < 0) continue
     if (r() < w.design.foliage * 0.63) {
       const h = r() ** 2 * 6 + 1.4
-      tree(b, w.design, x, y - 0.12, z, h, r)
+      const spread = tree(b, w.design, x, y - 0.12, z, h, r)
+      if (near) canopies.push({ x, y: y - 0.12, z, h, spread })
       if (h > 3) blockers.push({ x, z, r: h * 0.05 })
     } else {
       const h = 0.15 + r() ** 4 * 2.1,
@@ -397,5 +402,5 @@ export function chunk(w: World, i: number, j: number, near: boolean) {
       root.add(m)
     }
   }
-  return { root, blockers, near }
+  return { root, blockers, near, canopies, seed: s }
 }

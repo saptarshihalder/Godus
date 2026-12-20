@@ -5,6 +5,8 @@ import { Atmosphere } from './sky'
 import { height, chunk, grid, structure, dispose, Batch } from './land'
 import { time, uv, texture, vec2, vec3, mix, smoothstep } from 'three/tsl'
 import { Dreamer } from './dreamer'
+import { canopy } from './canopy'
+import { ease } from './surface'
 import { save } from '../storage'
 
 const rapier = RAPIER.init()
@@ -19,6 +21,8 @@ export class Game {
   physics!: RAPIER.World
   bodies: { obj: T.Object3D; body: RAPIER.RigidBody }[] = []
   chunks = new Map<string, ReturnType<typeof chunk>>()
+  gaussianDecor = new Set<T.Mesh>()
+  private crowns = new Map<T.Group, ReturnType<typeof canopy>>()
   main!: T.Group
   keys = new Set<string>()
   look = new T.Vector2()
@@ -131,6 +135,14 @@ export class Game {
     this.last = performance.now()
     this.frame = requestAnimationFrame(this.loop)
   }
+  private retire(root: T.Group) {
+    const layer = this.crowns.get(root)
+    if (layer) {
+      this.gaussianDecor.delete(layer.mesh)
+      this.crowns.delete(root)
+    }
+    dispose(root)
+  }
   stream(limit = 1) {
     const x = grid(this.pose.x),
       z = grid(this.pose.z),
@@ -150,7 +162,7 @@ export class Game {
         }
       for (const [id, c] of this.chunks)
         if (!keep.has(id)) {
-          dispose(c.root)
+          this.retire(c.root)
           this.chunks.delete(id)
         }
       this.pending.sort(([i, j], [a, b]) => Math.hypot(i - x, j - z) - Math.hypot(a - x, b - z))
@@ -159,8 +171,16 @@ export class Game {
       const [i, j, n] = this.pending.shift()!,
         id = i + ',' + j,
         prev = this.chunks.get(id)
-      if (prev) dispose(prev.root)
+      if (prev) this.retire(prev.root)
       const next = chunk(this.world, i, j, n)
+      if (next.canopies.length) {
+        const layer = canopy(next, this.world.design)
+        layer.tint.value.copy(this.sky.surfaceTint)
+        layer.fade.value = 0
+        this.gaussianDecor.add(layer.mesh)
+        this.crowns.set(next.root, layer)
+        next.root.add(layer.mesh)
+      }
       this.chunks.set(id, next)
       this.scene.add(next.root)
     }
@@ -286,13 +306,15 @@ export class Game {
     const p = this.pose,
       pressed = (k: string) => +this.keys.has(k)
     if (this.keys.size || this.look.lengthSq() || this.joy.lengthSq() || this.vertical) this.dirty = true
-    p.yaw -= this.look.x * 0.004 + dt * 1.8 * (pressed('ArrowRight') - pressed('ArrowLeft'))
+    const follow = ease(dt, 0.029)
+    p.yaw -= follow * this.look.x * 0.004 + dt * 1.8 * (pressed('ArrowRight') - pressed('ArrowLeft'))
     p.pitch = T.MathUtils.clamp(
-      p.pitch - this.look.y * 0.004 + dt * 1.75 * (pressed('ArrowUp') - pressed('ArrowDown')),
+      p.pitch - follow * this.look.y * 0.004 + dt * 1.75 * (pressed('ArrowUp') - pressed('ArrowDown')),
       -1.53,
       1.53,
     )
-    this.look.set(0, 0)
+    this.look.multiplyScalar(1 - follow)
+    if (this.look.lengthSq() < 1e-6) this.look.set(0, 0)
     const speed = (p.fly ? 12 : 6.1) * (pressed('ShiftLeft') ? 2.25 : 1) * dt
     const f = pressed('KeyW') - pressed('KeyS') - this.joy.y,
       s = pressed('KeyD') - pressed('KeyA') + this.joy.x
@@ -334,7 +356,7 @@ export class Game {
         ground,
         145,
       )
-    else p.y += (ground - p.y) * min(1, dt * 16)
+    else p.y += (ground - p.y) * ease(dt, 0.056)
     this.camera.position.set(x, p.y, z)
     this.camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ')
   }
@@ -411,7 +433,7 @@ export class Game {
   loop = (now: number) => {
     if (this.isDisposed) return
     const elapsed = now - this.last,
-      dt = min(0.085, elapsed / 1000)
+      dt = max(0, min(0.085, elapsed / 1000))
     this.last = now
     this.time += dt
     this.stream()
@@ -433,8 +455,12 @@ export class Game {
         obj.position.copy(body.translation())
       }
     }
+    for (const layer of this.crowns.values()) {
+      layer.tint.value.copy(this.sky.surfaceTint)
+      layer.fade.value += (1-layer.fade.value)*ease(dt, 0.19)
+    }
     this.renderer.render(this.scene, this.camera)
-    this.dreamer?.tick()
+    this.dreamer?.tick(dt)
     if (this.dirty && this.time - this.lastSave > 3) this.persist()
     this.frameTimes.push(elapsed)
     if (this.frameTimes.length >= 30) {
@@ -451,6 +477,8 @@ export class Game {
           this.fps.toFixed(1) + ' fps · p95 ' + times[28].toFixed(1) + ' ms',
           this.chunks.size + ' chunks · ' + this.world.events.length + ' edits',
           this.dreamer?.summary() ?? '',
+          [...this.crowns.values()].reduce((n,c) =>
+            n + c.mesh.geometry.attributes.position.count / 4, 0) + ' canopy splats',
           'XYZ  ' + [this.pose.x, this.pose.y, this.pose.z].map((v) => v.toFixed(1)).join('  '),
         ].join('\n')
       }
@@ -466,6 +494,8 @@ export class Game {
     if (this.physics) {
       this.physics.free()
       this.sky.noise.dispose()
+      this.gaussianDecor.clear()
+      this.crowns.clear()
       dispose(this.scene)
       this.renderer.domElement.remove()
       this.renderer.dispose()

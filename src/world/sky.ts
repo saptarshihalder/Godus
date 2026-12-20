@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { ease } from './surface'
 import {
   color,
   mix,
@@ -48,6 +49,12 @@ import { texture } from 'three/tsl'
 export class Atmosphere {
   sky = new T.Group()
   waterLevel = 0
+  surfaceTint = new T.Color()
+  private target = {
+    horizon: new T.Color(), zenith: new T.Color(), tint: new T.Color(),
+    sun: new T.Color(), ambient: new T.Color(),
+    night: 0, density: 0, sunlight: 0, skylight: 0,
+  }
   sun = new T.DirectionalLight(0xffe4be, 2.25)
   ambient = new T.HemisphereLight(0xfffaff, 0xfac49a, 1.69)
   horizon = uniform(new T.Color())
@@ -172,23 +179,25 @@ export class Atmosphere {
     this.rain.frustumCulled = false
     scene.add(this.sky, this.water, this.sun, this.ambient, this.rain, this.birds)
     this.apply()
+    this.transition(1)
   }
   current!: ReturnType<typeof stateOf>
   apply() {
     const s = (this.current = stateOf(this.w)),
       n = s.light === 'night' || s.light === 'eclipse',
       d = s.light === 'dusk'
-    this.night.value = n ? 1 : 0
     const overcast = s.weather === 'rain' || s.weather === 'mist'
-    this.horizon.value.set(n ? '#8a779e' : overcast ? '#b3c0c5' : d ? '#ffcc86' : '#d9ecff')
-    this.zenith.value.set(n ? '#0b153e' : overcast ? '#4a697d' : d ? '#934948' : '#2674b5')
+    const goal = this.target
+    goal.night = n ? 1 : 0
+    goal.horizon.set(n ? '#8a779e' : overcast ? '#b3c0c5' : d ? '#ffcc86' : '#d9ecff')
+    goal.zenith.set(n ? '#0b153e' : overcast ? '#4a697d' : d ? '#934948' : '#2674b5')
+    goal.tint.set(n ? '#a8b5ed' : overcast ? '#d2e0ef' : d ? '#ffd4ac' : '#ffffff')
     this.waterTint.value.set(palettes[this.w.design.biome][6])
-    this.fog.color.copy(this.horizon.value)
-    this.fog.density = s.weather === 'mist' ? 0.033 : s.weather === 'rain' ? 0.016 : 0.0087
-    this.sun.color.set(n ? '#bab2ff' : d ? '#ffab63' : '#ffe7b8')
-    this.ambient.color.set(n ? '#c09dff' : d ? '#ffd6c7' : '#dbefff')
-    this.sun.intensity = n ? 1.45 : overcast ? 1.5 : 3.85
-    this.ambient.intensity = n ? 0.86 : 1.18
+    goal.density = s.weather === 'mist' ? 0.033 : s.weather === 'rain' ? 0.016 : 0.0087
+    goal.sun.set(n ? '#bab2ff' : d ? '#ffab63' : '#ffe7b8')
+    goal.ambient.set(n ? '#c09dff' : d ? '#ffd6c7' : '#dbefff')
+    goal.sunlight = n ? 1.45 : overcast ? 1.5 : 3.85
+    goal.skylight = n ? 0.86 : 1.18
     this.rain.visible = s.weather === 'rain' || s.weather === 'snow'
     this.rain.material.opacity = s.weather === 'snow' ? 1 : 0.5
     this.rain.material.color.set(s.weather === 'snow' ? 'white' : '#c2deff')
@@ -196,12 +205,26 @@ export class Atmosphere {
     this.birds.visible =
       this.w.design.biome !== 'ember' || this.w.events.some((e) => e.op.spawn === 'flock')
   }
+  private transition(k: number) {
+    const target = this.target
+    this.surfaceTint.lerp(target.tint, k)
+    this.zenith.value.lerp(target.zenith, k)
+    this.horizon.value.lerp(target.horizon, k)
+    this.fog.color.copy(this.horizon.value)
+    this.fog.density += k * (target.density - this.fog.density)
+    this.night.value += k * (target.night - this.night.value)
+    this.sun.color.lerp(target.sun, k)
+    this.ambient.color.lerp(target.ambient, k)
+    this.sun.intensity += k * (target.sunlight - this.sun.intensity)
+    this.ambient.intensity += k * (target.skylight - this.ambient.intensity)
+  }
   tick(t: number, dt: number, pos: T.Vector3) {
+    this.transition(ease(dt, 0.47))
     this.sky.position.copy(pos)
     this.sun.position.copy(pos).add(new T.Vector3(-45, 42, 24))
     this.sun.target.position.copy(pos)
     const target = this.current.flood ? 3.7 : 0
-    this.waterLevel += (target - this.waterLevel) * Math.min(dt * 0.64, 1)
+    this.waterLevel += (target - this.waterLevel) * ease(dt, 1.55)
     this.water.position.set(pos.x, this.waterLevel, Math.round(pos.z / 24) * 24)
     this.birds.position.copy(pos)
     this.birds.children.forEach((o, i) => {

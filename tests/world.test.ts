@@ -11,7 +11,8 @@ import {
   type Edit,
 } from '../src/model'
 import { height } from '../src/world/land'
-import { confirm, selectView, type Patch } from '../src/world/frontier'
+import { reconstruct } from '../src/world/gaussians'
+import { selectView, type Patch } from '../src/world/frontier'
 import { charge } from '../worker/quota'
 import { benchmark } from './bench'
 
@@ -84,19 +85,17 @@ test('no same-pose, wrong color, synthetic or cross-world confirmations', () => 
       world: 'a',
       image: '',
       points: new Float32Array([0.1, 3, 4, red, 1, 0, radius]),
-      confirmed: new Uint8Array(1),
       created: 0,
     }
   }
   const a = patch(0)
   for (const p of [patch(0), patch(0.3), patch(3, 0), patch(3, 1, -0.2), { ...patch(2), world: 'b' }]) {
-    confirm(a, p)
-    assert.equal(a.confirmed[0], 0)
+    assert.equal(reconstruct([a,p], 1000).stable, 0)
   }
   const b = patch(3)
-  confirm(a, b)
-  assert.equal(a.confirmed[0], 1)
-  assert.equal(b.confirmed[0], 1)
+  const fused = reconstruct([a,b], 1000)
+  assert.equal(fused.stable, 1)
+  assert.equal(fused.centers.length, 3)
 })
 test('new view avoids duplicate requests and planner uses equal image budgets', () => {
   const p = { x: 0, y: 2, z: 0, yaw: 0, pitch: 0, fly: false }

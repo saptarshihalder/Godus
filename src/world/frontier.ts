@@ -6,7 +6,8 @@ export type Patch = {
   view: Anchor
   image: string
   points: Float32Array
-  confirmed: Uint8Array
+  // One pair of tangent vectors per sample. Older IndexedDB saves omit them.
+  axes?: Float32Array
   created: number
 }
 const { sin, cos, round, PI } = Math
@@ -71,33 +72,4 @@ export function selectView(p: Pose, done: Anchor[]) {
     }
   }
   return best
-}
-// Compare RGB and geometry in both directions. Never use a reprojected copy as a second view.
-export function confirm(a: Patch, b: Patch) {
-  if (a.id === b.id || a.world !== b.world || Math.hypot(a.view.x - b.view.x, a.view.z - b.view.z) < 1.5)
-    return
-  const cells = new Map<string, number[]>()
-  const key = (x: number, y: number, z: number) => [round(x * 2), round(y * 2), round(z * 2)].join(',')
-  for (let i = 0; i < a.points.length; i += 7) {
-    if (a.points[i + 6] <= 0) continue
-    const k = key(a.points[i], a.points[i + 1], a.points[i + 2])
-    if (!cells.has(k)) cells.set(k, [])
-    cells.get(k)!.push(i)
-  }
-  for (let j = 0; j < b.points.length; j += 7) {
-    if (b.points[j + 6] <= 0) continue
-    const p = b.points,
-      q = a.points
-    for (const i of cells.get(key(p[j], p[j + 1], p[j + 2])) ?? []) {
-      if (Math.hypot(p[j] - q[i], p[j + 1] - q[i + 1], p[j + 2] - q[i + 2]) > 0.32) continue
-      if (
-        Math.abs(p[j + 3] - q[i + 3]) + Math.abs(p[j + 4] - q[i + 4]) + Math.abs(p[j + 5] - q[i + 5]) >
-        0.42
-      )
-        continue
-      a.confirmed[i / 7] = 1
-      b.confirmed[j / 7] = 1
-      break
-    }
-  }
 }

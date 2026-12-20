@@ -1,10 +1,10 @@
+import { depthUnit, footprint, side as N, step } from '../world/surface'
 import type * as ORT from 'onnxruntime-web'
 const runtime = '/runtime/'
 let ort: typeof ORT,
   half = false,
   fp16 = false
-const N = 512,
-  T = 64,
+const T = 64,
   area = T * T
 async function init() {
   ort = await import(/* @vite-ignore */ location.origin + runtime + 'ort.mjs')
@@ -76,7 +76,7 @@ async function predict(ctx: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
     depthNet.outputNames[0]
   ]
   const data = result.data as Float32Array
-  return (i: number) => data[Math.floor(((i / N) * s) / N) * s + Math.floor(((i % N) * s) / N)]
+  return (i: number) => data[Math.floor((Math.floor(i / N) * s) / N) * s + Math.floor(((i % N) * s) / N)]
 }
 interface Location {
   x: number
@@ -88,7 +88,7 @@ interface Work {
   previousView?: Location
   local: boolean
   image: string
-  depth: Uint8Array
+  depth: Uint16Array
   matrix: number[]
   previous?: Float32Array
 }
@@ -114,9 +114,9 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
     n = 0
   if (sample)
     for (let i = 0; i < depth.length; i += 13)
-      if (depth[i] > 4 && depth[i] < 190) {
+      if (depth[i] * depthUnit > 2 && depth[i] * depthUnit < 95) {
         const x = sample(i),
-          y = 255 / (128 * depth[i])
+          y = 1 / (depthUnit * depth[i])
         sx += x
         sy += y
         sxx += x * x
@@ -128,10 +128,10 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
   const z = new Float32Array(depth.length),
     prior = new Float32Array(depth.length * 4)
   for (let i = 0; i < z.length; i++) {
-    const raw = (depth[i] * 128) / 255
+    const raw = depth[i] * depthUnit
     if (raw < 1.5 || raw > 96) continue
     const est = sample && slope > 0 ? 1 / (sample(i) * slope + intercept) : raw
-    z[i] = raw + (Math.abs(est - raw) < raw * 0.1 ? (est - raw) * 0.25 : 0)
+    z[i] = raw + (Math.abs(est - raw) < raw * 0.1 ? (est - raw) * 0.06 : 0)
   }
   // Z-buffer the previous RGB-D view into this anchor, rejecting occluded history.
   if (previous)
@@ -161,10 +161,10 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
   }
   const masks = new Uint8Array(z.length),
     tiles = new Map<number, number>()
-  for (let i = 1; i < z.length; i++) {
+  for (let i = N; i < z.length; i++) {
     if (!z[i]) continue
     if (
-      Math.abs(z[i] - z[i - 1]) > Math.max(0.6, z[i] * 0.1) ||
+      (i % N !== 0 && Math.abs(z[i] - z[i - 1]) > Math.max(0.6, z[i] * 0.1)) ||
       Math.abs(z[i] - z[i - N]) > Math.max(0.6, z[i] * 0.1)
     ) {
       masks[i] = 1
@@ -216,24 +216,32 @@ async function lift({ image, depth, matrix: m, previous, view, previousView, loc
     }
   }
   const points: number[] = []
-  for (let y = 1; y < N; y += 3)
-    for (let x = 1; x < N; x += 3) {
+  const axes = new Float32Array(Math.ceil(N / step) ** 2 * 6)
+  for (let y = 1; y < N; y += step)
+    for (let x = 1; x < N; x += step) {
       const k = y * N + x
       if (!z[k]) continue
-      const d = z[k] * 0.994,
-        xx = (x / 256 - 1) * d,
-        yy = (1 - y / 256) * d
+      footprint(depth, k, m, axes, (points.length / 7) * 6)
+      const raw = depth[k] * depthUnit
+      const d = Math.min(raw * 0.999, Math.max(raw * 0.992, z[k] - raw * 0.003)),
+        xx = ((x + 0.5) / 256 - 1) * d,
+        yy = (1 - (y + 0.5) / 256) * d
       for (let c = 0; c < 3; c++) points.push(m[12 + c] + xx * m[c] + yy * m[c + 4] - d * m[c + 8])
       for (let c = 0; c < 3; c++) points.push(rgb[k * 4 + c] / 255)
       points.push(d * 0.032 * (masks[k] ? -1 : 1))
     }
-  return { points: new Float32Array(points), repaired, depthInferred: !!sample }
+  return {
+    points: new Float32Array(points),
+    axes: axes.slice(0, (points.length / 7) * 6),
+    repaired,
+    depthInferred: !!sample && slope > 0,
+  }
 }
 self.onmessage = async ({ data }: MessageEvent<Work>) => {
   try {
     if (!ort) await init()
     const result = await lift(data)
-    postMessage(result, { transfer: [result.points.buffer] })
+    postMessage(result, { transfer: [result.points.buffer, result.axes.buffer] })
   } catch (e) {
     postMessage({ error: String(e) })
   }
