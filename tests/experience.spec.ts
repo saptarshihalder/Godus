@@ -1,3 +1,4 @@
+import { height as elevation } from '../src/world/land'
 import { featured, makeWorld } from '../src/model'
 import { test, expect } from '@playwright/test'
 test('create, move, fly, change gravity and reload a saved world', async ({ page }) => {
@@ -61,7 +62,10 @@ test('touch layout and gallery', async ({ page }) => {
 
 test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', async ({ page }) => {
   const world = makeWorld('saved scan', featured[0].design, true)
-  world.pose = { x: 0, y: 28, z: 8, yaw: 0, pitch: 0, fly: true }
+  // The camera looks down at a solid plank. Only surface-backed samples
+  // should survive, even if many cameras agree on the same bad position.
+  const y = elevation(world, 0, 7.5) + 0.043
+  world.pose = { x: 0, y: y + 4, z: 7.5 + 4 / Math.tan(1.53), yaw: 0, pitch: -1.53, fly: true }
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
@@ -73,6 +77,7 @@ test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', asy
         db.onsuccess = () => {
           const tx = db.result.transaction(['worlds', 'views'], 'readwrite')
           tx.objectStore('worlds').put(w)
+          const y = w.pose!.y - 4
           for (let i = 0; i < 8; i++) {
             tx.objectStore('views').put({
               id: String(i),
@@ -81,8 +86,32 @@ test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', asy
               image: '',
               view: { id: String(i), x: i * 2, y: 28, z: 8, yaw: 0 },
               // A narrow ellipse beside a pathologically magnified sample.
-              points: new Float32Array([0, 28, 4, 1, 0, 1, 0.5, 0.53, 28, 4, 1, 0, 1, 0.5]),
-              axes: new Float32Array([0.082, 0, 0, 0, 0.018, 0, 0.39, 0, 0, 0, 0.32, 0]),
+              points: new Float32Array([
+                0,
+                y,
+                7.5,
+                1,
+                0,
+                1,
+                0.5,
+                0.53,
+                y,
+                7.5,
+                1,
+                0,
+                1,
+                0.5,
+                -0.26,
+                y + 2,
+                7.5 + 2 / Math.tan(1.53),
+                1,
+                0,
+                1,
+                0.5,
+              ]),
+              axes: new Float32Array([
+                0.082, 0, 0, 0, 0, 0.018, 0.39, 0, 0, 0, 0, 0.32, 0.04, 0, 0, 0, 0, 0.016,
+              ]),
             })
           }
           tx.oncomplete = () => {
@@ -116,30 +145,44 @@ test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', asy
         if (pink(i, 90)) width++
         if (pink(90, i)) height++
       }
-      return { aspect: width - height, oversized: pink(144, 90), width, height }
+      // The center moves off the middle row during descent. Search the
+      // whole crop so that camera motion alone cannot make this test pass.
+      let count = 0,
+        oversized = false,
+        floating = false
+      for (let y = 0; y < 180; y++)
+        for (let x = 0; x < 180; x++)
+          if (pink(x, y)) {
+            count++
+            if (x > 120) oversized = true
+            if (x < 60) floating = true
+          }
+      return { aspect: width - height, oversized, floating, width, height, count }
     }, image.toString('base64'))
     console.log('Projected Gaussian', result)
     return result
   }
   await expect.poll(async () => (await measure()).aspect, { timeout: 45000 }).toBeGreaterThan(6)
-  expect((await measure()).oversized).toBe(false)
+  expect(await measure()).toMatchObject({ oversized: false, floating: false })
+  await page.locator('#scan').click()
+  await expect.poll(async () => (await measure()).count).toBe(0)
+  await page.locator('#scan').click()
+  await expect.poll(async () => (await measure()).aspect).toBeGreaterThan(6)
   // Approach the ellipse until its projected axes are too large to trust.
   // Drive via keyboard events, matching the simulation's capped timestep.
   await page.evaluate(async () => {
     const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve))
     let last = await frame(),
       elapsed = 0
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' }))
     while (elapsed < 205) {
       const now = await frame()
       elapsed += Math.min(85, now - last)
       last = now
     }
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' }))
   })
-  await expect.poll(async () => (await measure()).width).toBe(0)
-  await page.locator('#scan').click()
-  await expect.poll(async () => (await measure()).aspect).toBeLessThan(3)
+  await expect.poll(async () => (await measure()).count).toBe(0)
   expect(errors).toEqual([])
 })
 
@@ -169,6 +212,19 @@ test('a fresh WebGPU scan saves sub-pixel surface frames even without remote dep
               db.result.close()
               if (!p) return resolve([])
               const axes: Float32Array = p.axes
+              // The first bridge has empty air above its center. A diffuse tint
+              // applied to packed depth moves distant instanced meshes into it.
+              let ghosts = 0
+              const points: Float32Array = p.points
+              for (let i = 0; i < points.length; i += 7) {
+                if (
+                  Math.abs(points[i]) < 1 &&
+                  points[i + 1] > 4 &&
+                  points[i + 2] > -14 &&
+                  points[i + 2] < 4
+                )
+                  ghosts++
+              }
               let tilted = 0
               for (let i = 0; i < axes.length; i += 6) if (Math.abs(axes[i + 2]) > 0.005) tilted++
               resolve([
@@ -176,6 +232,7 @@ test('a fresh WebGPU scan saves sub-pixel surface frames even without remote dep
                 axes.length / 6,
                 tilted,
                 Number(axes.every(Number.isFinite)),
+                ghosts,
               ])
             }
             request.onerror = () => reject(request.error)
@@ -183,16 +240,17 @@ test('a fresh WebGPU scan saves sub-pixel surface frames even without remote dep
           db.onerror = () => reject(db.error)
         }),
     )
-  await expect.poll(getScan, { timeout: 75000 }).toHaveLength(4)
+  await expect.poll(getScan, { timeout: 75000 }).toHaveLength(5)
   // The analytic pass comes first. The network later replaces the same id.
   await expect(page.locator('#status')).toContainText('repairs', { timeout: 75000 })
   await page.locator('#scan').click()
-  const [count, frames, tilted, finite] = await getScan()
+  const [count, frames, tilted, finite, ghosts] = await getScan()
   console.log('Scan sample count, tangent frames, sloped frames', count, frames, tilted)
   expect(count).toBeGreaterThan(500)
   expect(frames).toEqual(count)
   expect(tilted).toBeGreaterThan(50)
   expect(finite).toEqual(1)
+  expect(ghosts).toEqual(0)
   expect(errors).toEqual([])
 })
 

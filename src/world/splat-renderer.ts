@@ -2,6 +2,10 @@ import * as T from 'three/webgpu'
 import {
   attribute,
   cameraPosition,
+  cameraNear,
+  cameraFar,
+  viewportLinearDepth,
+  positionView,
   dot,
   exp,
   float,
@@ -70,7 +74,14 @@ export function gaussianMesh(field: Field, order: Uint32Array, foliage = false) 
     .max(0)
   const kernel = exp(q.mul(-0.5)).div(det.sqrt()).mul(confidence)
   material.colorNode = attribute('splatTint', 'vec3').mul(tint)
-  material.opacityNode = kernel.mul(stamp.x).mul(age).mul(visible).mul(fade)
+  // A normal z-test hides samples behind a wall but accepts every floating
+  // fragment in front of it. Require a solid surface just behind the sample
+  // too. The same viewport depth copy serves both fields during transitions.
+  const viewRange = positionView.z.negate()
+  const solid = viewportLinearDepth.mul(cameraFar.sub(cameraNear)).add(cameraNear)
+  const gap = solid.sub(viewRange).abs().div(viewRange.max(1))
+  const support = foliage ? float(1) : float(1).sub(smoothstep(0.006, 0.018, gap))
+  material.opacityNode = kernel.mul(stamp.x).mul(age).mul(visible).mul(fade).mul(support)
   const mesh = new T.Mesh(geometry, material)
   mesh.renderOrder = -2
   return { mesh, fade, seconds, tint, now: field.now }
@@ -101,13 +112,14 @@ export class GaussianLayer {
     this.camera.getWorldDirection(this.last)
     const request: SortRequest = { version: this.version, dir: this.last.toArray() }
     if (patches)
-      request.scans = patches.map(({ view, id, world, points, axes, created }) => ({
+      request.scans = patches.map(({ view, id, world, points, axes, created, source }) => ({
         view,
         id,
         world,
         points,
         axes,
         created,
+        source,
       }))
     this.sorting = true
     this.worker!.postMessage(request)

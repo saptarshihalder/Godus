@@ -70,3 +70,15 @@ test('exponential camera smoothing is independent of the frame interval', () => 
     assert.ok(Math.abs(result-ease(1,0.47)) < 1e-12)
   }
 })
+
+test('resampling a local surface does not give it full generated texture opacity', () => {
+  const a = sample(0,0), b = sample(1,0.03)
+  a.source = 'guide'
+  b.source = 'local'
+  const local = reconstruct([a,b],2000)
+  b.source = 'cloud'
+  const generated = reconstruct([a,b],2000)
+  assert.deepEqual(local.position,generated.position)
+  assert.ok(local.life[0] > 0 && local.life[0] < generated.life[0] / 4)
+  assert.ok(generated.life[0] > 0.8)
+})

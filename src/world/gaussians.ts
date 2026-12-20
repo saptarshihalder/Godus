@@ -48,7 +48,11 @@ export function reconstruct(scans: Observation[], now: number) {
     const age = Math.max(0, (now-scan.created)/1000)
     const edge = scan.points[index*7+6] < 0
     if (confirmed) stable++
-    writeGaussian(field,i,glue(group),confirmed ? 0.89 : edge ? 0.39 : 0.64,
+    // A low-resolution resample of the current scene should never paint
+    // over its own fine texture. Retain more weight for generated detail.
+    const resampled = group.every(({scan}) => scan.source === 'guide' || scan.source === 'local')
+    const opacity = (confirmed ? 0.89 : edge ? 0.39 : 0.64) * (resampled ? 0.18 : 1)
+    writeGaussian(field,i,glue(group),opacity,
       confirmed ? -1 : lifetime-age)
   }
   return { ...field, stable, now }

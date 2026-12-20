@@ -3,7 +3,8 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { type World, type Edit, type Pose, stateOf, random } from '../model'
 import { Atmosphere } from './sky'
 import { height, chunk, grid, structure, dispose, Batch } from './land'
-import { time, uv, texture, vec2, vec3, mix, smoothstep } from 'three/tsl'
+import { time, uv, texture, vec2, vec3, mix, smoothstep, pass, renderOutput, rtt } from 'three/tsl'
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { Dreamer } from './dreamer'
 import { canopy } from './canopy'
 import { Sculptures } from './sculpture'
@@ -17,6 +18,9 @@ export class Game {
   scene = new T.Scene()
   camera = new T.PerspectiveCamera(67, 1, 0.09, 490)
   renderer!: T.WebGPURenderer
+  private pipeline!: T.RenderPipeline
+  private viewPass!: ReturnType<typeof pass>
+  private display!: ReturnType<typeof rtt>
   pose: Pose
   sky!: Atmosphere
   physics!: RAPIER.World
@@ -59,7 +63,9 @@ export class Game {
   async init() {
     const { scene, world: w } = this
     this.renderer = new T.WebGPURenderer({
-      antialias: true,
+      // The splat pass reads the opaque depth buffer. A multisampled WebGPU
+      // depth texture cannot be copied directly into the sampled depth texture.
+      antialias: false,
       alpha: false,
       outputBufferType: T.UnsignedByteType,
     })
@@ -143,7 +149,16 @@ export class Game {
     this.ui.fly(this.pose.fly)
     this.move(0)
     this.stream(5)
-    this.renderer.render(scene, this.camera)
+    // Work in display space only after the splats and opaque surfaces
+    // agree on depth. Keep this filter out of the packed RGB-D guide.
+    this.viewPass = pass(scene, this.camera)
+    this.display = rtt(renderOutput(this.viewPass, T.NoToneMapping, T.SRGBColorSpace), null, null, {
+      type: T.UnsignedByteType,
+      depthBuffer: false,
+    })
+    this.pipeline = new T.RenderPipeline(this.renderer, fxaa(this.display))
+    this.pipeline.outputColorTransform = false
+    this.pipeline.render()
     document.getElementById('viewport')!.replaceChildren(this.renderer.domElement)
     this.dreamer = new Dreamer(this)
     this.last = performance.now()
@@ -476,7 +491,7 @@ export class Game {
       layer.tint.value.copy(this.sky.surfaceTint)
       layer.fade.value += (1 - layer.fade.value) * ease(dt, 0.19)
     }
-    this.renderer.render(this.scene, this.camera)
+    this.pipeline.render()
     this.dreamer?.tick(dt)
     if (this.dirty && this.time - this.lastSave > 3) this.persist()
     // Catch sustained stalls in a few frames. A single cold shader compile
@@ -528,6 +543,9 @@ export class Game {
       this.sky.noise.dispose()
       this.gaussianDecor.clear()
       this.crowns.clear()
+      this.pipeline?.dispose()
+      this.display?.dispose()
+      this.viewPass?.dispose()
       dispose(this.scene)
       this.renderer.domElement.remove()
       this.renderer.dispose()

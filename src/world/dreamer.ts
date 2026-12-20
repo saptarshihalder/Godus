@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { positionView } from 'three/tsl'
+import { positionView, vec4 } from 'three/tsl'
 import { draw } from '../api'
 import { catalog, pageFor, storeView } from '../storage'
 import { height } from './land'
@@ -28,7 +28,9 @@ async function guide(game: Game, a: Anchor) {
   const target = new T.RenderTarget(N, N, { type: T.UnsignedByteType, colorSpace: T.SRGBColorSpace })
   const depth = new T.RenderTarget(N, N, { type: T.UnsignedByteType })
   const material = new T.MeshBasicNodeMaterial({ fog: false })
-  material.colorNode = packedDepth(positionView.z)
+  // Depth is data. The normal diffuse path multiplies even custom colors
+  // by instanceColor, moving dark objects to a fictitious depth.
+  material.fragmentNode = vec4(packedDepth(positionView.z), 1)
   const previousColor = renderer.getClearColor(new T.Color())
   const previousAlpha = renderer.getClearAlpha()
   const read = (t: T.RenderTarget) => {
@@ -390,7 +392,7 @@ export class Dreamer {
       await this.publish(patch(result, image, cloud ? 'cloud' : 'local'), signal)
       game.ui.status(
         this.pages.length +
-          ' views · ' +
+          (this.pages.length === 1 ? ' view · ' : ' views · ') +
           result.repaired +
           ' repairs · ' +
           (result.depthInferred ? 'AI depth' : 'Guide depth'),

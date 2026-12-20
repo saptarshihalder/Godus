@@ -80,6 +80,8 @@ test('reject nonfinite, oversized, collapsed and severely stretched tangents', (
     patch.axes = new Float32Array([0.09, 0, 0, 0, radius, 0])
     assert.equal(validSample(patch, 0), false)
   }
+  patch.axes = new Float32Array([0.09, 0, 0, -0.09, 0.001, 0])
+  assert.equal(validSample(patch, 0), false)
   patch.axes = new Float32Array([0.09, 0, 0, 0, 0.08, 0])
   assert.ok(validSample(patch, 0))
 })

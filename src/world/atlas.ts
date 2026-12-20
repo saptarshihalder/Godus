@@ -1,6 +1,6 @@
 import type { Patch } from './frontier'
 
-export type Observation = Pick<Patch, 'id' | 'world' | 'view' | 'points' | 'axes' | 'created'>
+export type Observation = Pick<Patch, 'id' | 'world' | 'view' | 'points' | 'axes' | 'created' | 'source'>
 export type Section = { scan: Observation; index: number }
 export type Cluster = Section[]
 const { abs, min, max, hypot, floor } = Math
@@ -59,7 +59,12 @@ export function validSample(scan: Observation, i: number) {
     a = scan.axes
   const u = hypot(a[offset], a[offset + 1], a[offset + 2])
   const v = hypot(a[offset + 3], a[offset + 4], a[offset + 5])
-  return min(u, v) > 0.00001 && max(u, v) <= r && max(u, v) < 6 * min(u, v)
+  if (!(min(u, v) > 0.00001 && max(u, v) <= r)) return false
+  // Bound the actual aspect ratio even when the axes are nearly parallel.
+  // det / trace² = k² / (1 + k²)² for singular value ratio k >= 1.
+  const dot = a[offset] * a[offset + 3] + a[offset + 1] * a[offset + 4] + a[offset + 2] * a[offset + 5]
+  const det = (u * v) ** 2 - dot ** 2
+  return det > (6 / 37) ** 2 * (u * u + v * v) ** 2
 }
 export function overlaps(views: Observation[]) {
   const cells = new Map<number, Cluster[]>(),
