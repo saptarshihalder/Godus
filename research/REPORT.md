@@ -39,6 +39,12 @@ The two near-path sculptures, observatory dome and ring lip use fragment-stage s
 
 On a hit, the shader writes perspective depth and can encode the same hit distance during off-axis capture. A ray that misses discards the fragment. This keeps the box itself out of depth and scan history. The base geometry remains the occlusion reference during asynchronous scan processing. The field is a rendering technique and does not provide a complete collision model.
 
+### Landmark destruction and rebuild
+
+At break time, choose up to 18 seeds by farthest-point sampling over the world positions of the landmark's instanced blocks. Assign every block to the nearest seed. Give each group one spinning Rapier body and express the original transforms relative to its center. The original mesh stays intact while hidden. Small inset box colliders approximate collisions between groups and a rotated bounding box estimates ground contact at the center of each piece. These approximations can leave gaps or intersections on sloping terrain. Ray-traced trim and the dome shell are hidden at break time and return on rebuild. They do not fracture into physical pieces.
+
+Moving bodies are excluded during depth capture. Rebuild releases the rubble and its physics bodies, preserves independent projectiles and restores the original geometry. The event log persists the broken or rebuilt state. Debris motion lasts only within the current session.
+
 ## Gaussian surface reconstruction
 
 The browser fits oriented **2D Gaussian splats** directly to RGB-D samples. This is a feed-forward surface renderer. It has no optimization loop for the individual scene, no learned view-dependent radiance and no per-pixel depth sort.

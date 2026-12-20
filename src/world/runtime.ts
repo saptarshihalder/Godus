@@ -8,6 +8,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { Dreamer } from './dreamer'
 import { canopy } from './canopy'
 import { Sculptures } from './sculpture'
+import { bottomOffset, fracture } from './fracture'
 import { ease } from './surface'
 import { save } from '../storage'
 
@@ -24,7 +25,7 @@ export class Game {
   pose: Pose
   sky!: Atmosphere
   physics!: RAPIER.World
-  bodies: { obj: T.Object3D; body: RAPIER.RigidBody }[] = []
+  bodies: { obj: T.Object3D; body: RAPIER.RigidBody; rubble?: T.Vector3 }[] = []
   chunks = new Map<string, ReturnType<typeof chunk>>()
   gaussianDecor = new Set<T.Mesh>()
   private crowns = new Map<T.Group, ReturnType<typeof canopy>>()
@@ -403,12 +404,47 @@ export class Game {
     if (kind === 'lantern' || kind === 'orb') item.position.y = max(this.sky.waterLevel + 1, p.y)
     this.scene.add(item)
   }
-  toss(x: number, y: number, z: number, power: number) {
-    if (this.bodies.length >= 36) {
-      const prev = this.bodies.shift()!
-      this.physics.removeRigidBody(prev.body)
-      dispose(prev.obj)
+  private release(index: number) {
+    const [part] = this.bodies.splice(index, 1)
+    this.physics.removeRigidBody(part.body)
+    dispose(part.obj)
+  }
+  private makeRoom() {
+    if (this.bodies.length < 36) return
+    // Projectiles are expendable. Keep the landmark's pieces until rebuild.
+    this.release(this.bodies.findIndex((part) => !part.rubble))
+  }
+  private shatter() {
+    const r = random(this.world.seed)
+    for (const { obj, half } of fracture(this.main)) {
+      this.makeRoom()
+      const p = obj.position
+      const body = this.physics.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(p.x, p.y, p.z)
+          .setLinearDamping(0.22)
+          .setAngularDamping(0.85),
+      )
+      // Leave clearance around the irregular edge of neighboring pieces.
+      this.physics.createCollider(
+        RAPIER.ColliderDesc.cuboid(half.x * 0.65, half.y * 0.65, half.z * 0.65).setRestitution(0.14),
+        body,
+      )
+      const impulse = p.clone().sub(this.main.position).setY(0)
+      impulse.x += r() - 0.5
+      impulse.z += r() - 0.5
+      impulse
+        .normalize()
+        .multiplyScalar(1.5 + r() * 3)
+        .setY(1.8 + r() * 2)
+      body.setLinvel(impulse, true)
+      body.setAngvel({ x: r() - 0.5, y: r() - 0.5, z: 2 * r() - 1 }, true)
+      this.bodies.push({ obj, body, rubble: half })
+      this.scene.add(obj)
     }
+  }
+  toss(x: number, y: number, z: number, power: number) {
+    this.makeRoom()
     const body = this.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z))
     this.physics.createCollider(RAPIER.ColliderDesc.ball(0.31).setRestitution(0.65), body)
     body.setLinvel(
@@ -438,8 +474,10 @@ export class Game {
   edit(op: Edit, prompt: string) {
     this.world.events.push({ at: Date.now(), op, prompt, where: { ...this.pose } })
     this.sky.apply()
-    if (op.broken && this.main.visible)
-      for (let i = 0; i < 20; i++) this.toss(6 * sin(i), 5 + i * 0.7, -28, 4)
+    if (op.broken && this.main.visible) this.shatter()
+    if (op.broken === false) {
+      for (let i = this.bodies.length - 1; i >= 0; i--) if (this.bodies[i].rubble) this.release(i)
+    }
     this.sculptures.root.visible = this.main.visible = !this.sky.current.broken
     if (op.spawn) this.spawn(op.spawn, this.pose)
     if (op.gravity === 'reverse')
@@ -476,13 +514,20 @@ export class Game {
       this.physics.gravity = { x: 0, y: g === 'reverse' ? 6 : g === 'low' ? -1.4 : -9.81, z: 0 }
       this.physics.timestep = min(0.05, dt)
       this.physics.step()
-      for (const { obj, body } of this.bodies) {
+      for (const { obj, body, rubble } of this.bodies) {
+        obj.quaternion.copy(body.rotation())
+        const clearance = rubble ? bottomOffset(rubble, obj.quaternion) : 0.32
         const v = body.linvel(),
           p = body.translation(),
-          floor = max(height(this.world, p.x, p.z), this.sky.waterLevel) + 0.32
+          floor = max(height(this.world, p.x, p.z), this.sky.waterLevel) + clearance
         if (p.y < floor) {
           body.setTranslation({ ...p, y: floor }, true)
-          body.setLinvel({ x: v.x * 0.82, y: Math.abs(v.y) * 0.55, z: v.z * 0.82 }, true)
+          if (rubble) body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+          const bounce = rubble ? 0.14 : 0.55
+          body.setLinvel(
+            { x: v.x * 0.82, y: v.y < -0.4 ? -v.y * bounce : max(0, v.y), z: v.z * 0.82 },
+            true,
+          )
         }
         obj.position.copy(body.translation())
       }
@@ -491,9 +536,9 @@ export class Game {
       layer.tint.value.copy(this.sky.surfaceTint)
       layer.fade.value += (1 - layer.fade.value) * ease(dt, 0.19)
     }
-    this.pipeline.render()
-    this.dreamer?.tick(dt)
-    if (this.dirty && this.time - this.lastSave > 3) this.persist()
+    // Resizing a WebGL canvas clears its drawing buffer. Finish all size
+    // decisions before rendering, otherwise a blank frame can be presented.
+    const oldScale = this.scale
     // Catch sustained stalls in a few frames. A single cold shader compile
     // or tab wake should not knock down quality for the next 30 frames.
     if (elapsed > 62 && elapsed < 5000) this.slowFrames++
@@ -503,17 +548,14 @@ export class Game {
       this.sculptures.shadows.value = 0
       if (this.scale > 0.56) {
         this.scale = max(0.55, this.scale - 0.15)
-        this.resize()
       }
     }
     this.frameTimes.push(elapsed)
     if (this.frameTimes.length >= 30) {
       const times = this.frameTimes.sort((a, b) => a - b)
       this.fps = 30000 / times.reduce((a, b) => a + b, 0)
-      const old = this.scale
       if (this.fps < 22) this.scale = max(0.55, this.scale - 0.1)
       if (this.fps > 42) this.scale = min(1, this.scale + 0.05)
-      if (old !== this.scale) this.resize()
       if (this.stats) {
         const el = this.renderer.domElement
         document.getElementById('stats')!.textContent = [
@@ -531,6 +573,10 @@ export class Game {
       }
       this.frameTimes = []
     }
+    if (oldScale !== this.scale) this.resize()
+    this.pipeline.render()
+    this.dreamer?.tick(dt)
+    if (this.dirty && this.time - this.lastSave > 3) this.persist()
     this.frame = requestAnimationFrame(this.loop)
   }
   stop() {
