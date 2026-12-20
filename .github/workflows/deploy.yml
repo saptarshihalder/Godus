@@ -1,0 +1,52 @@
+name: Test and deploy Godus
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:worker
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+  publish:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Deploy Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TURNSTILE_SITE: ${{ vars.TURNSTILE_SITE }}
+          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
+          if [ -n "$TURNSTILE_SITE" ] && [ -n "$TURNSTILE_SECRET" ]; then
+            npx wrangler deploy --env="" --var "TURNSTILE_SITE:$TURNSTILE_SITE"
+            printf %s "$TURNSTILE_SECRET" | npx wrangler secret put TURNSTILE_SECRET --env=""
+          else
+            npx wrangler deploy --env=""
+          fi
