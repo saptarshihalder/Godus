@@ -3,6 +3,7 @@ import * as T from 'three/webgpu'
 import {
   attribute,
   vec3,
+  mix,
   cameraPosition,
   smoothstep,
   sin,
@@ -44,7 +45,13 @@ export function plant(
   )
   const root = new T.Vector3(x, y - h * 0.09, z),
     joint = new T.Vector3(x + (r() - 0.5) * h * 0.13, y + h * 0.42, z + (r() - 0.5) * h * 0.16)
-  b.branch(root, joint, h * 0.064, '#694128')
+  if (near) {
+    const knee = root.clone().lerp(joint, 0.55)
+    knee.x += h * 0.018 * C(t.seed)
+    knee.z += h * 0.028 * S(t.seed)
+    b.branch(root, knee, h * 0.077, '#704936')
+    b.branch(knee, joint, h * 0.054, '#845539')
+  } else b.branch(root, joint, h * 0.064, '#694128')
   if (near) {
     for (let k = 0; k < 4; k++) {
       const a = 1.57 * k + 1.1
@@ -57,11 +64,12 @@ export function plant(
     }
   }
   if (t.pine) {
+    b.branch(joint, new T.Vector3(x, y + h * 0.92, z), h * 0.035, '#533729')
     if (near) crowns?.push({ x, y, z, h, spread: 0.36 })
     for (let k = 0; k < 5; k++) {
-      const width = h * (0.3 - k * 0.042)
+      const width = h * (0.334 - k * 0.054) * (0.87 + r() * 0.23)
       b.add(
-        near ? 'fern' : 'cone',
+        near ? 'fern' : 'fir',
         base
           .clone()
           .lerp(dark, 0.37)
@@ -70,9 +78,9 @@ export function plant(
         y + h * (0.38 + 0.127 * k),
         z,
         width,
-        0.43 * h,
+        (0.36 - 0.018 * k) * h,
         width,
-        k * 0.81,
+        k * 0.81 + r() * 0.42,
         0.033 * S(k + x),
       )
     }
@@ -93,7 +101,14 @@ export function plant(
       .clone()
       .lerp(dark, 0.28)
       .lerp(tip, bright + 0.26 * ((top.y - y) / h - 0.46))
-    if (near || k < 4) b.branch(joint, top, h * 0.03, '#58392c')
+    if (near) {
+      const elbow = joint.clone().lerp(top, 0.56)
+      elbow.y -= h * 0.072
+      elbow.x += h * 0.038 * S(a)
+      elbow.z -= h * 0.038 * C(a)
+      b.branch(joint, elbow, h * 0.033, '#794834')
+      b.branch(elbow, top, h * 0.022, '#86533c')
+    } else if (k < 4) b.branch(joint, top, h * 0.03, '#58392c')
     b.add(
       near ? 'leaf' : 'stone',
       color,
@@ -112,11 +127,11 @@ export function plant(
       'spray',
       color.clone().lerp(tip, 0.17),
       top.x,
-      top.y + 0.046 * h,
+      top.y + 0.012 * h,
       top.z,
-      size * 1.27,
-      size * 0.73,
-      size * 1.21,
+      size * 1.1,
+      size * 0.7,
+      size * 1.08,
       a,
     )
     for (let j = 0; j < 5; j++) {
@@ -148,7 +163,7 @@ function meadow(tile: Tile, paint: Paint) {
   for (let i = 0; i < 5; i++) {
     const a = i * 2.4,
       k = vertices.length / 3,
-      spread = 0.15 + i * 0.026
+      spread = 0.108 + i * 0.062
     for (const [s, h] of [
       [-1, 0],
       [1, 0],
@@ -157,7 +172,7 @@ function meadow(tile: Tile, paint: Paint) {
       [0, 1],
     ]) {
       const t = spread * (0.27 + h * h)
-      const width = (1 - h * 0.55) * s * 0.033
+      const width = (1 - h * 0.55) * s * 0.041
       vertices.push(C(a) * t + S(a) * width, h * (1 - i * 0.097), S(a) * t - C(a) * width)
       normals.push(0.19 * C(a), 0.98, 0.19 * S(a))
     }
@@ -184,10 +199,10 @@ function meadow(tile: Tile, paint: Paint) {
     sa = sin(stem.y),
     p = positionGeometry
   const tip = p.y.mul(stem.x).mul(fade)
-  const wind = paint.wind(root).mul(stem.z).mul(tip.mul(p.y))
+  const wind = paint.wind(root).mul(stem.z).mul(tip.mul(p.y)).mul(0.65).add(tip.mul(0.17))
   const push = smoothstep(0.12, 1.32, delta.length().sub(1.42)).oneMinus().mul(tip)
   const bend = wind.mul(0.62).add(push.mul(delta.x).mul(0.34))
-  const size = near.mul(0.45).add(0.59)
+  const size = near.mul(0.25).add(0.85)
   m.positionNode = root.add(
     vec3(
       p.x.mul(ca).sub(p.z.mul(sa)).mul(size).add(bend),
@@ -198,7 +213,14 @@ function meadow(tile: Tile, paint: Paint) {
   m.normalNode = cameraViewMatrix.mul(vec4(0.06, 1, -0.13, 0)).xyz.normalize()
   const leaf = attribute('tint', 'vec3')
   const bright = paint.wind(root).mul(0.14).add(0.82)
-  m.colorNode = leaf.mul(p.y.mul(0.88).add(0.58)).mul(bright).mul(paint.shadow(root))
+  const blade = leaf.mul(p.y.mul(1.18).add(0.37)).mul(bright).mul(paint.shadow(root))
+  m.colorNode = blade
+  // Sun transmitted through the upper edge of the grass, with a broad
+  // wind-driven ripple. Keep the roots dark and the tips readable at dusk.
+  const glint = smoothstep(0.37, 1, p.y).mul(paint.wind(root).mul(0.28).add(0.18))
+  m.emissiveNode = mix(leaf, vec3(1, 0.59, 0.08), paint.dusk.mul(0.68))
+    .mul(glint)
+    .mul(paint.dark.oneMinus())
   const mesh = new T.Mesh(g, m)
   mesh.receiveShadow = true
   mesh.name = 'Windblown meadow'
@@ -226,31 +248,51 @@ export function dressTile(w: World, tile: Tile, paint: Paint) {
   }
   for (const stone of tile.rocks) {
     const { x, y, z, r, h, turn } = stone
-    b.add(
-      'stone',
-      hues[w.design.biome][3].toString(16).padStart(6, '0').replace(/^/, '#'),
-      x,
-      y,
-      z,
-      r,
-      h,
-      r * 0.91,
-      turn,
-      turn * 0.15,
-    )
+    const color = new T.Color(hues[w.design.biome][3])
+    b.add('crag', color, x, y, z, r, h, r * 0.9, turn, 0.14 * S(turn))
     if (r > 1) blockers.push({ x, z, r: r * 0.72 })
-    if (near && h > 0.56)
-      b.add(
-        'stone',
-        w.design.biome === 'frost' ? '#fafbff' : '#85af43',
-        x,
-        y + h * 0.67,
-        z,
-        r * 0.78,
-        h * 0.22,
-        r * 0.7,
-        turn,
-      )
+    if (h > 0.95) {
+      for (const side of [-1, 1]) {
+        b.add(
+          'crag',
+          color.clone().multiplyScalar(1 + 0.14 * side),
+          x + 0.66 * r * C(turn) * side,
+          y,
+          z - 0.66 * r * S(turn) * side,
+          r * 0.62,
+          h * (0.62 + 0.14 * side),
+          r * 0.69,
+          turn + side * 0.34,
+          -side * 0.21,
+        )
+      }
+    }
+  }
+  // Low clusters of pebbles and stone flecks break up the path underfoot.
+  if (i === 0) {
+    const r = random(tile.seed ^ 912)
+    for (let k = 0; k < 116; k++) {
+      const z = j * span + (r() - 0.5) * span,
+        x = path(z, w) + (r() - 0.5) * 3.8
+      for (let q = 0; q < 3; q++) {
+        const px = x + r() * 0.4,
+          pz = z + r() * 0.37,
+          y = basin(w, px, pz),
+          s = 0.018 + r() ** 2 * 0.112
+        if (y > 0.52)
+          b.add(
+            'stone',
+            r() < 0.65 ? '#b38b61' : '#ead4a6',
+            px,
+            y + 0.003,
+            pz,
+            s * 1.53,
+            s * 0.33,
+            s * 0.82,
+            r() * Math.PI,
+          )
+      }
+    }
   }
   if (near)
     for (let k = 0; k < tile.flowers.length; k += 5) {
@@ -281,7 +323,7 @@ export function dressTile(w: World, tile: Tile, paint: Paint) {
   if (tile.i % 3 === 0 && tile.j % 3 === 0) {
     const x = tile.i * span - 13,
       z = tile.j * span - 13
-    shelter(b, x, 2.1, z)
+    shelter(b, x, 2.1, z, w.design)
     blockers.push({ x: x - 1.4, z, r: 1.98 })
   }
   const grove = b.build(true)

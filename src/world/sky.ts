@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import { ease } from './surface'
 import {
   mix,
+  normalWorld,
   positionWorld,
   sin,
   time,
@@ -18,6 +19,7 @@ import {
 import { random, type World, stateOf } from '../model'
 import { Paint, cloudMap } from './paint'
 import { hues } from './field'
+import { palette } from './palette'
 import {
   output,
   vec4,
@@ -59,7 +61,7 @@ import { texture } from 'three/tsl'
 // A closed radial heightfield with ridged octaves. Continuing a ridge down
 // the slope produces crags instead of stacking disconnected pyramids.
 function ridge(w: World, layer: number) {
-  const sections = 416,
+  const sections = w.version === 3 ? 744 : 416,
     rows = 19
   const geo = new T.PlaneGeometry(1, 1, sections, rows)
   const positions = geo.attributes.position,
@@ -82,15 +84,36 @@ function ridge(w: World, layer: number) {
     for (let j = 0; j <= rows; j++) {
       const t = j / rows
       const ridge = Math.abs(S(phi * 41 + 2 * S(phi * 11) + t * 4)) + 0.6 * S(phi * 81 + t * 5)
-      const radius = 148 + layer * 36 + 42 * t + 11 * ridge + 13 * S(phi * 7)
+      const crags = w.version === 3 ? 2.4 * S(134 * phi + t * 5) + 1.3 * S(212 * phi + 8 * t) : 0
+      const radius = 148 + layer * 36 + 42 * t + 11 * ridge + 13 * S(phi * 7) + crags
       const h =
         w.version === 3
-          ? -21 + (elevation * 0.53 + layer * 31 + ridge * 14 + 14) * t + S(93 * phi + t * 4) * 2
+          ? -21 +
+            (elevation * 0.49 +
+              layer * 27 +
+              ridge * 7 +
+              14 +
+              7 * S(12 * phi) +
+              1.35 * S(151 * phi) +
+              crags * 0.83) *
+              t +
+            S(93 * phi + t * 4) * 2
           : -24 + (elevation * 0.84 + layer * 29 + 17 * ridge) * t + S(135 * phi + t * 7) * 2.4
       positions.setXYZ(i + j * (sections + 1), radius * S(a), h, radius * cos(a))
       const c = base.clone().multiplyScalar(0.38 + 0.07 * ridge)
-      if (snow && (w.version !== 3 || layer > 0))
+      if (w.version === 3) {
+        const band = Math.sin(phi * 48 + 1.7 * S(phi * 36) + t * 4) + 0.32 * S(phi * 102 + t * 9)
+        c.multiplyScalar(
+          0.72 + 1.8 * T.MathUtils.smoothstep(band, 0.16, 0.37) + 0.21 * S(t * 29 + phi * 31),
+        )
+      }
+      if (snow && w.version !== 3) {
         c.lerp(new T.Color(0xe4e6e7), T.MathUtils.smoothstep(h + ridge * 15, 44, 66))
+      } else if (snow && layer > 0) {
+        const snowline = w.design.biome === 'frost' ? 34 : 62
+        const drift = h + 6 * ridge + crags * 2.9 + S(phi * 69 + t * 12) * 3
+        c.lerp(new T.Color(0xaac6db), T.MathUtils.smoothstep(drift, snowline, snowline + 9) * 0.81)
+      }
       colors.push(...c.toArray())
     }
   }
@@ -155,8 +178,13 @@ export class Atmosphere {
     scene: T.Scene,
   ) {
     this.noise = w.version === 3 ? cloudMap() : skyMap()
-    if (w.version === 3) this.paint = new Paint(this.noise)
-    scene.fog = this.fog
+    if (w.version === 3) {
+      const materials = palette(w.design)
+      this.paint = new Paint(this.noise)
+      this.paint.lamp.value.set(materials.light)
+      this.paint.enamel.value.set(materials.verdigris)
+      scene.fogNode = this.paint.atmosphere(this.horizon.rgb)
+    } else scene.fog = this.fog
     this.sun.position.set(-45, 42, -24)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(1024, 1024)
@@ -189,17 +217,35 @@ export class Atmosphere {
       for (const mesh of this.sky.children) {
         if (!(mesh instanceof T.Mesh) || !mesh.userData.ridge) continue
         const layer = mesh.userData.ridge
-        const h = smoothstep(5, 97, positionLocal.y)
+        const h = smoothstep(2, 65, positionLocal.y)
+        // Run narrow bands of sunlight down broken rock faces. The near
+        // range keeps a cool shadow even under a warm western sky.
+        const dir = positionLocal.normalize()
+        const grain = texture(this.noise, vec2(dir.x.add(dir.z.mul(0.72)), dir.y.mul(2.8)))
+        const slope = dot(normalWorld, this.paint.sun).add(grain.g.mul(0.63)).sub(grain.b.mul(0.27))
+        const edge = smoothstep(0.21, 0.35, slope)
+        const sunward = dot(dir, this.paint.sun).max(0).pow(21)
+        const diffuse = output.rgb
+          .mul(this.paint.tint)
+          .mul(edge.mul(0.74).add(0.58))
+          .mul(grain.b.mul(0.42).add(0.79))
+        const rim = vec3(1, 0.61, 0.31).mul(this.paint.dusk).mul(sunward).mul(edge.mul(0.21).add(0.09))
+        const veil = mix(this.horizon.rgb, vec3(0.24, 0.44, 0.57).mul(this.paint.tint), 0.47)
         mesh.material.outputNode = vec4(
           mix(
-            output.rgb.mul(this.paint.tint),
-            this.horizon.rgb,
-            float(layer === 1 ? 0.57 : 0.75).sub(h.mul(0.29)),
+            diffuse.add(rim),
+            veil,
+            float(layer === 1 ? 0.29 : 0.49)
+              .sub(h.mul(0.21))
+              .add(sunward.mul(0.14)),
           ),
           1,
         )
       }
-    if (w.design.biome === 'ember') {
+    if (
+      w.design.biome === 'ember' &&
+      (!this.paint || /planet|lunar|moon|saturn|orbit|alien|cosmic|space|mars/i.test(w.prompt))
+    ) {
       const planet: T.Mesh = new T.Mesh(
         new T.SphereGeometry(56, 45, 24),
         new T.MeshBasicMaterial({ color: 0xffcb8d, fog: false }),
@@ -305,12 +351,14 @@ export class Atmosphere {
     goal.sunlight = n ? 1.45 : overcast ? 1.5 : 3.85
     goal.skylight = n ? 0.86 : 1.18
     if (this.paint) {
-      goal.zenith.set(n ? '#171944' : overcast ? '#424d7d' : d ? '#995e95' : '#1287ce')
-      goal.horizon.set(n ? '#76699e' : overcast ? '#bbc9cf' : d ? '#ffc47a' : '#c8ebfb')
-      goal.ambient.set(n ? '#8998f7' : d ? '#c4b0ed' : '#b4dcff')
-      goal.skylight = n ? 0.82 : 1.68
-      goal.sunlight = n ? 1.23 : overcast ? 1.36 : d ? 3.62 : 3.22
-      this.ambient.groundColor.set(n ? '#71528d' : '#ffce9a')
+      goal.zenith.set(n ? '#171944' : s.weather === 'rain' ? '#424d7d' : d ? '#53588a' : '#097cbe')
+      goal.horizon.set(n ? '#76699e' : s.weather === 'rain' ? '#a4bbc6' : d ? '#ffd18a' : '#ffeccb')
+      goal.ambient.set(n ? '#99b6ff' : d ? '#bcbde7' : '#a4c9ee')
+      goal.tint.set(n ? '#91a4e5' : d ? '#ffd7b6' : overcast ? '#cee0ed' : '#ffffff')
+      goal.sun.set(n ? '#c9c4ff' : d ? '#ffbf67' : '#ffeba7')
+      goal.skylight = n ? 1.07 : d ? 1.33 : 1.54
+      goal.sunlight = n ? 1.23 : s.weather === 'rain' ? 1.71 : d ? 4.55 : 3.65
+      this.ambient.groundColor.set(n ? '#71528d' : d ? '#e6a180' : '#f4c097')
       this.waterTint.value.set('#159aa8')
     }
     this.rain.visible = s.weather === 'rain' || s.weather === 'snow'
@@ -330,12 +378,13 @@ export class Atmosphere {
     this.night.value += k * (target.night - this.night.value)
     if (this.paint) {
       const a = this.paint
+      a.mist.value += k * (+(this.current.weather === 'mist') - a.mist.value)
       a.dusk.value += k * (+(this.current.light === 'dusk') - a.dusk.value)
       a.wet.value += k * (+(this.current.weather === 'rain') - a.wet.value)
       a.dark.value = this.night.value
       a.breeze.value = 1 + a.wet.value * 1.45
       a.tint.value.copy(this.surfaceTint)
-      a.sun.value.set(-0.5, 0.65 - 0.48 * a.dusk.value, -0.83).normalize()
+      a.sun.value.set(-0.64 + 0.41 * a.dusk.value, 0.78 - 0.49 * a.dusk.value, -0.94).normalize()
       this.sun.position.copy(this.sun.target.position).addScaledVector(a.sun.value, 69)
     }
     this.sun.color.lerp(target.sun, k)

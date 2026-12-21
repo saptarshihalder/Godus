@@ -88,7 +88,9 @@ async function run(ai: Ai, kind: string, input: unknown) {
       'prompt',
       (
         (style === 'illustrated'
-          ? 'Transform image 0 into an original illustrated fantasy landscape with bold pigments, clean colored ink edges, cel shadow bands and hand-painted materials. Avoid baked highlights and cast shadows. '
+          ? 'Paint surface detail into image 0 in an original graphic anime landscape style. Use bold local color, fine colored ink, cel shadow bands, weathered stone, timber and brushwork. Keep the foreground crisp, the rooflines distinct and all haze in the distance. Avoid baked highlights, overlaid fog and cast shadows. Use ' +
+            design.accent +
+            ' for small highlights. '
           : 'Transform image 0 into a highly detailed realistic environment. ') +
         'Preserve its camera, horizon, perspective, silhouettes, walkable paths and placement exactly. No people, text or overlays. ' +
         (reference ? 'Match the same architecture and materials as image 1. ' : '') +
@@ -120,7 +122,7 @@ async function run(ai: Ai, kind: string, input: unknown) {
   const plan = kind === 'world',
     schema = plan ? layout : operation
   const instruction = plan
-    ? 'Design a navigable world with one central landmark. Choose a short atmospheric name, a terrain biome and secondary architectural motifs. Accent must be a hex color.'
+    ? 'Design a navigable world with one central landmark. Honor explicit weather, lighting, terrain and architectural requests. Choose a short atmospheric name, a terrain biome and complementary secondary motifs. Set relief and foliage to suit the environment. Use a contrasting hex accent for enamel, cloth and lamps.'
     : 'Translate the command into one or more supported changes. Use broken true to shatter the landmark, false to rebuild. Only include changed fields.'
   const name = plan ? 'design_world' : 'edit_world'
   const res = (await ai.run('@cf/google/gemma-4-26b-a4b-it', {

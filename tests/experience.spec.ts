@@ -285,3 +285,35 @@ test('stalled verification can be cancelled into a playable local world with imm
   await expect(page.locator('#prompt')).toHaveValue('')
   expect(calls).toEqual([])
 })
+
+test('mist at dusk preserves dark beams and lit windows on the tower at phone size', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 460, height: 872 })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/?scene=bazaar')
+  await expect(page.locator('#viewport canvas')).toBeVisible()
+  await expect(page.locator('#worldName')).toHaveText('Kala Bazaar')
+  await expect(page.locator('#status')).toContainText('WebGPU')
+  // Sample the actual facade and belfry. The previous exponential fog
+  // left nearly every pixel in this crop a similar shade of pale grey.
+  const image = await page.screenshot({ clip: { x: 150, y: 265, width: 105, height: 148 } })
+  const tones = await page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob())
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
+    ctx.drawImage(bitmap, 0, 0)
+    const pixels = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
+    let dark = 0,
+      glow = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
+      if (r < 115 && g < 95 && b < 95) dark++
+      if (r > 190 && g > 96 && r > b + 87) glow++
+    }
+    return { dark, glow }
+  }, image.toString('base64'))
+  expect(tones.dark).toBeGreaterThan(2000)
+  expect(tones.glow).toBeGreaterThan(15)
+  expect(errors).toEqual([])
+})

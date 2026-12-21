@@ -1,3 +1,4 @@
+import { cedar, leaves, outcrop } from './scenery'
 import { monument } from './monuments'
 import { basin } from './field'
 import * as T from 'three/webgpu'
@@ -106,55 +107,40 @@ function crown() {
     const r = 1 + 0.13 * sin(x * 7 + z * 9) * cos(y * 11 - z * 4) + 0.11 * sin(x * 9 - y * 5)
     pos.setXYZ(i, x * r, y * r, z * r)
   }
-  g.computeVertexNormals()
+  g.setAttribute('normal', pos.clone())
+  g.normalizeNormals()
   return g
 }
-// A shared spray cuts a serrated, hand-drawn silhouette into the canopy.
-// Polygon leaves don't need alpha textures or transparent sorting.
-function leaves() {
-  const positions: number[] = [],
-    normals: number[] = [],
-    colors: number[] = []
-  const r = random(45)
-  for (let i = 0; i < 64; i++) {
-    const theta = i * 2.4,
-      y = r() * 1.8 - 0.9,
-      reach = Math.sqrt(1 - y * y)
-    const n = new T.Vector3(cos(theta) * reach, y, sin(theta) * reach)
-    const center = n.clone().multiplyScalar(0.93 + r() * 0.12)
-    const right = new T.Vector3(-sin(theta), 0, cos(theta)).multiplyScalar(0.038 + r() * 0.066)
-    const axis = n
-      .clone()
-      .multiplyScalar(0.12 + r() * 0.12)
-      .add(new T.Vector3(0, r() * 0.22 - 0.14, 0))
-    const a = center.clone().sub(axis),
-      b = center.clone().add(right),
-      c = center.clone().add(axis),
-      d = center.clone().sub(right)
-    const normal = n
-      .clone()
-      .add(new T.Vector3(0, 0.84, 0))
-      .normalize()
-    const v = 0.72 + r() * 0.66
-    for (const pt of [a, b, c, c, d, a]) {
-      positions.push(...pt.toArray())
-      normals.push(...normal.toArray())
-      colors.push(v, v, v * 0.8)
-    }
-  }
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
-  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  return g
-}
+// The eaves flare out near the base. A second, inset course makes a
+// narrow highlight along each roof even from far below.
+const roof = new T.LatheGeometry(
+  [
+    [0, 0],
+    [1, 0],
+    [0.86, 0.06],
+    [0.68, 0.19],
+    [0.64, 0.2],
+    [0.65, 0.23],
+    [0.47, 0.39],
+    [0.32, 0.57],
+    [0.18, 0.81],
+    [0.09, 1],
+    [0, 1],
+  ].map(([x, y]) => new T.Vector2(x, y)),
+  16,
+)
 const geos = {
+  roof,
+  drum: new T.CylinderGeometry(1, 1, 1, 8, 1, false, PI / 8),
+  glow: new T.IcosahedronGeometry(1, 1),
   spray: leaves(),
   leaf: crown(),
   bud: new T.IcosahedronGeometry(1),
   petal: new T.OctahedronGeometry(1),
   bark: new T.CylinderGeometry(0.55, 1, 1, 7),
-  fern: branchTier(),
+  fern: cedar(true),
+  fir: cedar(false),
+  crag: outcrop(),
   stone: new T.DodecahedronGeometry(1),
   box: new T.BoxGeometry(1, 1, 1),
   plank: new T.BoxGeometry(1, 1, 1),
@@ -248,7 +234,7 @@ export class Batch {
       const wood = shape === 'plank',
         stone = shape === 'stone' || shape === 'box'
       const mat = new T.MeshLambertMaterial({
-        vertexColors: shape === 'spray',
+        vertexColors: !!geos[shape].attributes.color,
         map: illustrated
           ? null
           : wood
@@ -261,11 +247,17 @@ export class Batch {
       mat.color.setScalar(wood ? 1.6 : stone ? 1.82 : 1)
       const mesh = new T.InstancedMesh(geos[shape], mat, parts.length)
       mesh.userData.paint =
-        shape === 'bud' || shape === 'leaf' || shape === 'fern' || shape === 'spray'
-          ? 'leaves'
-          : shape === 'plank' || shape === 'bark'
-            ? 'wood'
-            : 'stone'
+        shape === 'glow'
+          ? 'glow'
+          : shape === 'bud' ||
+              shape === 'leaf' ||
+              shape === 'fern' ||
+              shape === 'fir' ||
+              shape === 'spray'
+            ? 'leaves'
+            : shape === 'plank' || shape === 'bark'
+              ? 'wood'
+              : 'stone'
       mesh.castShadow = shape !== 'blade' && shape !== 'spray' && shape !== 'bud' && shape !== 'petal'
       mesh.receiveShadow = true
       parts.forEach((p, i) => {

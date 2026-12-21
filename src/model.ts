@@ -169,6 +169,25 @@ export function offlineDesign(prompt: string): Design {
     .sort((a, b) => a.at - b.at)[0]
   const lm = landmark.safeParse(subject?.kind ?? op.spawn)
   const template = featured.find((x) => x.design.biome === b)?.design ?? featured[0].design
+  // The local planner has no text model. Give even unrecognized prompts a
+  // reproducible composition within the biome, without replacing an explicit subject.
+  const motifs: Record<Design['biome'], Design['motifs']> = {
+    rift: ['ring', 'bridge', 'spire', 'tree'],
+    frost: ['dome', 'gate', 'bridge', 'spire'],
+    isles: ['bridge', 'spire', 'gate', 'tree'],
+    ember: ['pyramid', 'spire', 'dome', 'gate'],
+    bloom: ['gate', 'tree', 'bridge', 'spire'],
+  }
+  const options = motifs[b]
+  const main = lm.success ? lm.data : options[hash('arrival/' + prompt) % options.length]
+  const accents: [RegExp, string][] = [
+    [/\b(blue|sapphire|azure)\b/, '#458ee8'],
+    [/\b(green|emerald|jade)\b/, '#40cf90'],
+    [/\b(red|crimson|scarlet)\b/, '#f45239'],
+    [/\b(purple|violet|amethyst)\b/, '#a977f0'],
+    [/\b(rose|pink|coral)\b/, '#fb81a1'],
+  ]
+  const accent = accents.find(([re]) => re.test(p))?.[1]
   return {
     ...template,
     name:
@@ -179,7 +198,8 @@ export function offlineDesign(prompt: string): Design {
         .slice(0, 40)
         .trim() || 'Untitled',
     biome: b,
-    landmark: lm.success ? lm.data : template.landmark,
+    landmark: main,
+    motifs: options.filter((k) => k !== main),
     relief: /mountain|alpine|cliff/.test(p) ? 1.8 : 0.6 + r() * 0.8,
     foliage: /forest|jungle/.test(p) ? 1 : template.foliage,
     light: op.light ?? template.light,
@@ -187,7 +207,7 @@ export function offlineDesign(prompt: string): Design {
       op.weather === 'snow' && !/snowing|snowfall|storm|blizzard|flurr/.test(p)
         ? 'clear'
         : (op.weather ?? template.weather),
-    accent: b === 'frost' ? '#ffc672' : template.accent,
+    accent: accent ?? (b === 'frost' ? '#ffc672' : template.accent),
   }
 }
 export function stateOf(w: World) {

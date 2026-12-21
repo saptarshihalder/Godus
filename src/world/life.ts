@@ -2,18 +2,25 @@ import * as T from 'three/webgpu'
 import { random, type World } from '../model'
 import { basin, nearestCamp, ramp } from './field'
 import { Batch } from './land'
+import { palette } from './palette'
 import type { Paint } from './paint'
 import { ease } from './surface'
 
 const { sin, cos, PI, hypot, max } = Math
 const tau = PI * 2
 
-export function shelter(b: Batch, x: number, y: number, z: number) {
+export function shelter(b: Batch, x: number, y: number, z: number, design: World['design']) {
   // Sloping striped canvas, a split awning, a drying rack and a stone hearth.
-  const wood = '#794830',
-    shade = '#483039',
-    ochre = '#d25935',
-    linen = '#ffe4ab'
+  const {
+    bronze: wood,
+    slate: shade,
+    cloth: ochre,
+    limestone: linen,
+    light,
+    verdigris,
+  } = palette(design)
+  b.add('glow', light, x - 1.36, y + 2.35, z + 2.18, 0.17, 0.29, 0.17)
+  b.add('bark', wood, x - 1.36, y + 2.88, z + 2.18, 0.027, 0.65, 0.027)
   for (let j = -4; j <= 4; j++) {
     for (const s of [-1, 1]) {
       b.add(
@@ -53,7 +60,7 @@ export function shelter(b: Batch, x: number, y: number, z: number) {
   b.add('bark', wood, x + 1.9, y + 2.07, z - 2.55, 0.066, 3.15, 0.066, 0, PI / 2)
   for (let i = 0; i < 5; i++) {
     const x0 = x + 0.94 + i * 0.48
-    b.add('plank', i % 2 ? '#2a8d8c' : ochre, x0, y + 1.64, z - 2.55, 0.42, 0.88, 0.046, 0, 0.032)
+    b.add('plank', i % 2 ? verdigris : ochre, x0, y + 1.64, z - 2.55, 0.42, 0.88, 0.046, 0, 0.032)
     b.add('box', linen, x0, y + 1.4, z - 2.52, 0.32, 0.07, 0.04)
   }
   for (let i = 0; i < 9; i++)

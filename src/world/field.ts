@@ -84,7 +84,7 @@ export function field(w: Region, x: number, z: number) {
   const lee = sat(0.52 + dx * 0.26 + dz * 0.22)
   const exposure = sat(0.35 + lee * 0.45 + y * 0.018)
   const pocket = sat((basin(w, x + 2, z + 2) + basin(w, x - 2, z - 2) - 2 * y) * 0.34)
-  const trail = 1 - ramp(1.02, 1.92, abs(x - path(z, w)) + noise(x * 0.57, z * 0.57, w.seed) * 0.55)
+  const trail = 1 - ramp(0.76, 1.48, abs(x - path(z, w)) + noise(x * 0.57, z * 0.57, w.seed) * 0.53)
   const camp = 1 - ramp(3.6, 6.5, campDistance(x, z))
   const density =
     (1 - max(trail, camp)) * ramp(0.12, 0.7, y) * (1 - ramp(0.34, 1.08, slope)) * (0.54 + moisture * 0.5)
@@ -94,7 +94,7 @@ export function field(w: Region, x: number, z: number) {
 export const hues: Record<Design['biome'], number[]> = {
   rift: [0x4c9458, 0xaad448, 0xffce51, 0x70808a, 0xecba6f, 0x51678b, 0x549c48],
   bloom: [0x429077, 0x8cc55c, 0xffb9cd, 0x746d87, 0xf6c796, 0x6a6598, 0xff80ab],
-  ember: [0xaf5748, 0xef974a, 0xffda79, 0x9d5249, 0xffbd77, 0x955975, 0xe29540],
+  ember: [0x937038, 0xd3973c, 0xffce63, 0x975e4a, 0xf4bc76, 0x80526e, 0xd57a22],
   frost: [0x9fc8e2, 0xf2fbff, 0xbad6f2, 0x657797, 0xd8eff4, 0x536ba0, 0x267985],
   isles: [0x1a9e76, 0x91db54, 0xffdd76, 0x568980, 0xffde94, 0x35709d, 0x239b70],
 }
@@ -208,9 +208,16 @@ export function makeTile({ world: w, i, j, near }: TileJob) {
     blooms: number[] = []
   if (near) {
     const grass = random(seed ^ 9344)
-    for (let q = 0; q < 8500; q++) {
-      const x = ox + grass() * span,
-        z = oz + grass() * span
+    // Stratify extra samples along both shoulders. Interleave them with
+    // the base distribution so a reduced draw count still covers the road.
+    const samples = i === 0 ? 13800 : 8200
+    for (let q = 0; q < samples; q++) {
+      const z = oz + grass() * span
+      const roadside = i === 0 && q % 3 === 0
+      const x = roadside
+        ? path(z, w) + (grass() < 0.5 ? -1 : 1) * (0.54 + grass() ** 1.55 * 4.25)
+        : ox + grass() * span
+      if (x < ox || x >= ox + span) continue
       const u = ((x - ox) * n) / span,
         v = ((z - oz) * n) / span,
         col = floor(u),
@@ -226,17 +233,25 @@ export function makeTile({ world: w, i, j, near }: TileJob) {
         )
       }
       const y = interp(positions, 1)
-      if (y < 0.1 || abs(x - path(z, w)) < 0.95 || campDistance(x, z) < 4 || interp(normals, 1) < 0.72)
+      if (y < 0.1 || abs(x - path(z, w)) < 0.53 || campDistance(x, z) < 4 || interp(normals, 1) < 0.72)
         continue
       const sample = field(w, x, z)
-      if (grass() > sample.density * (b === 'frost' ? 0.24 : b === 'ember' ? 0.18 : 1)) continue
+      const cover =
+        b === 'frost'
+          ? 0.24
+          : b === 'ember'
+            ? roadside
+              ? 0.89
+              : 0.3 + 0.57 * ramp(0.38, 0.67, noise(x * 0.124, z * 0.142, w.seed + 422))
+            : 1
+      if (grass() > sample.density * cover * (roadside ? 1.42 : 1)) continue
       const patch = noise(x * 0.22, z * 0.22, w.seed + 30)
-      const len = (0.16 + grass() * 0.48 + patch * 0.18) * (b === 'frost' ? 0.68 : warm ? 1.57 : 1)
-      const gold = ramp(warm ? 0.32 : 0.59, warm ? 0.78 : 0.85, patch) * 0.92
+      const len = (0.24 + grass() * 0.48 + patch * 0.24) * (b === 'frost' ? 0.68 : warm ? 1.57 : 1)
+      const gold = ramp(warm || b === 'ember' ? 0.32 : 0.59, warm ? 0.78 : 0.85, patch) * 0.92
       const tint = mixRGB(mixRGB(p[0], p[1], 0.3 + grass() * 0.67), p[2], gold)
       clumps.push(x, y - 0.048, z, len, grass() * 6.283, sample.exposure, ...tint)
       if (
-        grass() < 0.015 + 0.16 * ramp(0.63, 0.9, noise(x * 0.36, z * 0.36, w.seed + 23)) &&
+        grass() < 0.008 + 0.095 * ramp(0.63, 0.9, noise(x * 0.36, z * 0.36, w.seed + 23)) &&
         b !== 'frost'
       )
         blooms.push(x, y, z, len, grass())

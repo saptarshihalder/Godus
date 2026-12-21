@@ -197,6 +197,7 @@ $('perf').onclick = () => {
   }
 }
 const ideas = [
+  'Golden meadow with a tower at sunset',
   'A frozen observatory under a solar eclipse',
   'A tropical archipelago of stone bridges at sunset',
   'A Japanese forest of pink blossoms and lanterns at midnight',
@@ -389,4 +390,33 @@ $('audio').onclick = async () => {
   }
   $('audio').replaceChildren(createElement(sound ? Volume2 : VolumeX))
   $('audio').setAttribute('aria-label', sound ? 'Mute sound' : 'Enable sound')
+}
+
+// Two reproducible, playable views use the normal world and edit pipeline.
+// Links can only choose a local scene. They never submit prompts or start scans.
+const scene = new URL(location.href).searchParams.get('scene')
+if (scene === 'meadow' || scene === 'bazaar') {
+  const id = 'scene-' + scene
+  void enter(async () => {
+    const saved = (await list().catch(() => [])).find((w) => w.id === id)
+    if (saved) return saved
+    const text = 'Golden meadow with a tower at sunset'
+    if (scene === 'meadow') return { ...makeWorld(text, offlineDesign(text)), id }
+    const bazaar = makeWorld('Kala Bazaar', {
+      name: 'Kala Bazaar',
+      biome: 'ember',
+      landmark: 'spire',
+      motifs: ['gate', 'dome', 'bridge'],
+      light: 'dusk',
+      weather: 'mist',
+      accent: '#ef7a3a',
+      foliage: 0.62,
+      relief: 1.2,
+    })
+    return { ...bazaar, id, seed: 181716 }
+  })
+  // Reloading the gallery after leaving should not re-open the example.
+  const url = new URL(location.href)
+  url.searchParams.delete('scene')
+  history.replaceState(history.state, '', url)
 }

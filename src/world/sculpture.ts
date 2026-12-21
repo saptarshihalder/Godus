@@ -42,8 +42,23 @@ export function packedDepth(viewZ: F) {
   return vec3(high, code.sub(high.mul(256)), 0).div(255)
 }
 
-type Shape = 'carving' | 'braid' | 'ring' | 'dome'
+type Shape = 'lamp' | 'carving' | 'braid' | 'ring' | 'dome'
 function field(p: V, shape: Shape) {
+  if (shape === 'lamp') {
+    // A continuous stone shaft, stepped collar, curved eaves and a glass
+    // lamp. The profile is symmetric, so one ray loop suffices for all.
+    const r = p.xz.length()
+    const band = (y: number, width: number, h: number) => max(r.sub(width), p.y.sub(y).abs().sub(h))
+    const shaft = band(-0.64, 0.19, 0.92)
+    const base = min(band(-1.61, 0.42, 0.16), band(-1.43, 0.32, 0.094))
+    const cap = min(band(0.28, 0.48, 0.094), band(0.16, 0.31, 0.084))
+    const glass = vec3(p.x, p.y.sub(0.69).mul(0.8), p.z).length().sub(0.31)
+    const eaves = max(
+      r.sub(0.617),
+      p.y.sub(1.07).sub(float(0.55).sub(r).max(0).pow(2).mul(1.31)).abs().sub(0.088),
+    )
+    return min(min(base, shaft), min(min(glass, cap), eaves)).mul(0.56)
+  }
   if (shape === 'carving') {
     // Rounded basalt pierced through both faces. The chamfer on the
     // opening and the recessed inlay survive even at oblique angles.
@@ -107,7 +122,7 @@ function trace(
     const t = entry.toVar()
     const epsilon = t.mul(0.0004).clamp(0.001, 0.016).toVar()
     const hit = float(0).toVar()
-    Loop(shape === 'braid' ? 52 : 30, () => {
+    Loop(shape === 'braid' || shape === 'lamp' ? 52 : 30, () => {
       const d = map(origin.add(dir.mul(t)))
         .abs()
         .toVar()
@@ -156,7 +171,8 @@ function trace(
     const fresnel = dot(n, dir.negate()).clamp(0, 1).oneMinus().pow(4)
     const vein = sin(p.y.mul(9).add(sin(p.x.mul(7).add(p.z.mul(3))).mul(1.7)))
     const brass = smoothstep(0.92, 0.99, vein)
-    const body = mix(vec3(0.081, 0.117, 0.118), vec3(0.75, 0.37, 0.092), brass)
+    const stone = vec3(0.081, 0.117, 0.118)
+    const body = mix(paint ? mix(stone, paint.enamel.rgb, 0.37) : stone, vec3(0.75, 0.37, 0.092), brass)
     const sky = mix(vec3(0.067, 0.059, 0.045), vec3(0.55, 0.77, 0.96), smoothstep(-0.3, 0.6, r.y))
     const highlight = dot(r, light).max(0).pow(54).mul(visibility)
     const shade = body
@@ -164,10 +180,15 @@ function trace(
       .add(sky.mul(fresnel.mul(0.54).add(0.09)))
       .add(vec3(1, 0.73, 0.35).mul(highlight.mul(2)))
       .mul(tint)
-    const gem = vec3(0.85, 0.29, 0.055)
+    const gem = (paint ? paint.lamp.rgb : vec3(0.85, 0.29, 0.055))
       .mul(n.y.mul(0.48).add(0.82))
       .add(vec3(0.85, 0.76, 0.47).mul(fresnel.add(highlight)))
-    const glow = shape === 'braid' ? p.length().lessThan(0.38).select(gem, shade) : shade
+    const glow =
+      shape === 'lamp'
+        ? p.y.sub(0.69).abs().lessThan(0.314).select(gem, shade)
+        : shape === 'braid'
+          ? p.length().lessThan(0.38).select(gem, shade)
+          : shade
     return capture.greaterThan(0).select(packedDepth(viewZ), glow)
   })()
   const mesh = new T.Mesh(new T.BoxGeometry(2 * half.x, 2 * half.y, 2 * half.z), m)
@@ -202,7 +223,12 @@ export class Sculptures {
     for (const x of [-4.6, 4.6]) {
       const foundation = height(world, x, -2.8)
       if (paint && foundation < 0) continue
-      add('braid', new T.Vector3(1.04, 2.25, 1.04), x, foundation + 2.05, -2.8)
+      const kind = world.design.landmark
+      if (paint && (kind === 'gate' || kind === 'bridge' || kind === 'tree')) {
+        add('lamp', new T.Vector3(0.66, 1.82, 0.66), x, foundation + 1.66, -2.8)
+      } else if (paint && kind === 'pyramid') {
+        add('carving', new T.Vector3(0.91, 2.12, 0.48), x, foundation + 1.84, -2.8)
+      } else add('braid', new T.Vector3(1.04, 2.25, 1.04), x, foundation + 2.05, -2.8)
     }
   }
 }

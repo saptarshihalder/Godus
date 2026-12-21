@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as T from 'three/webgpu'
-import { biome, featured, makeWorld, offlineDesign, stateOf } from '../src/model'
+import { biome, landmark, layout, featured, makeWorld, offlineDesign, stateOf } from '../src/model'
 import { basin, field, makeTile, nearestCamp, span } from '../src/world/field'
-import { height, dispose, Batch } from '../src/world/land'
+import { height, dispose, Batch, structure } from '../src/world/land'
 import { plant } from '../src/world/grove'
 import { grazingState, Life } from '../src/world/life'
 import { Paint } from '../src/world/paint'
@@ -115,6 +115,7 @@ test('a lighting edit separates captured colors and the bridge mask covers its o
     points: new Float32Array([23, 4, -28, 1, 1, 1, 1, 29, 4, -28, 1, 1, 1, 1]),
   }
   assert.equal(header(patch).appearance, tag)
+  assert.notEqual(tag, [state.light, state.weather, Number(state.flood)].join('/'))
   assert.notEqual(appearance(world, { ...state, light: 'night' }), tag)
   assert.notEqual(appearance(world, { ...state, flood: true }), tag)
   assert.notEqual(appearance(world, { ...state, weather: 'rain' }), tag)
@@ -155,4 +156,77 @@ test('harvest grass grows taller without perturbing the trail or the tree genera
   assert.deepEqual(a.trees, b.trees)
   assert.ok(b.grass[3] > a.grass[3] * 1.5)
   assert.notDeepEqual(a.colors, b.colors)
+})
+
+test('near and far pine boughs follow the same backbone and share a bounded silhouette', () => {
+  const tree = { x: 0, y: 2, z: 1, h: 8, seed: 371, pine: true }
+  const near = new Batch(),
+    far = new Batch()
+  plant(near, world, tree, true)
+  plant(far, world, tree, false)
+  assert.deepEqual(near.parts.get('fern'), far.parts.get('fir'))
+  const counts = [near, far].map((batch) => {
+    const root = batch.build(true)
+    const branch = root.children.find((mesh) => mesh.userData.paint === 'leaves') as T.InstancedMesh
+    const geometry = branch.geometry
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox!
+    assert.ok(bounds.max.x > 0.78 && bounds.min.x < -0.78)
+    assert.ok(bounds.min.y > -0.62 && bounds.max.y < 0.5)
+    for (const key of ['position', 'normal', 'color']) {
+      const a = geometry.getAttribute(key)
+      assert.ok(a.array.every(Number.isFinite))
+      assert.equal(a.count, geometry.getAttribute('position').count)
+    }
+    dispose(root)
+    return geometry.getAttribute('position').count
+  })
+  assert.ok(counts[1] <= counts[0] / 2)
+})
+
+test('every biome and landmark combination builds lit illustrated geometry from a planner layout', () => {
+  for (const region of biome.options) {
+    for (const kind of landmark.options) {
+      const design = layout.parse({
+        ...world.design,
+        name: 'Far shore',
+        biome: region,
+        landmark: kind,
+        weather: 'mist',
+        light: 'dusk',
+        accent: '#4377ea',
+      })
+      const cloud = makeWorld('An unfamiliar coast beyond the horizon', design, true)
+      const local = makeWorld(cloud.prompt, design)
+      assert.equal(cloud.version, 3)
+      assert.equal(cloud.seed, local.seed)
+      for (const main of [true, false]) {
+        const root = structure(kind, design, main ? 1 : 0.38, main, cloud.version === 3)
+        const meshes = root.children.filter((m): m is T.InstancedMesh => m instanceof T.InstancedMesh)
+        assert.ok(
+          meshes.some((m) => m.userData.paint === 'glow'),
+          kind + ' ' + region,
+        )
+        for (const m of meshes) {
+          assert.ok(m.instanceMatrix.array.every(Number.isFinite))
+          assert.ok(m.instanceColor?.array.every(Number.isFinite))
+        }
+        dispose(root)
+      }
+    }
+  }
+})
+test('local designs honor named architecture and pigments and vary unspecified arrivals reproducibly', () => {
+  const explicit = offlineDesign('A jade bridge over a tropical sea')
+  assert.equal(explicit.landmark, 'bridge')
+  assert.equal(explicit.accent, '#40cf90')
+  const arrivals = new Set()
+  for (let i = 0; i < 12; i++) {
+    const prompt = 'Land of whispers ' + i
+    const design = offlineDesign(prompt)
+    assert.deepEqual(offlineDesign(prompt), design)
+    assert.ok(!design.motifs.includes(design.landmark))
+    arrivals.add(design.landmark)
+  }
+  assert.ok(arrivals.size > 1)
 })

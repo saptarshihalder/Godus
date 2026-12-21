@@ -13,7 +13,10 @@ export function header(p: Patch): Page {
 }
 
 export function appearance(w: World, state: { light: string; weather: string; flood: boolean }) {
-  return w.version === 3 ? [state.light, state.weather, Number(state.flood)].join('/') : undefined
+  // Earlier captures include the dense fog and the old tower silhouette.
+  return w.version === 3
+    ? ['illustration2', state.light, state.weather, Number(state.flood)].join('/')
+    : undefined
 }
 
 export function capacity(memoryGiB: number, compact: boolean) {

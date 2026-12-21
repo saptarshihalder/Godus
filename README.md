@@ -4,19 +4,33 @@ A WebGPU experiment in creating explorable worlds on a student budget. Walk past
 
 [Open the training notebook in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/Godus.ipynb) · [Kaggle-compatible notebook](research/Godus.ipynb) · [Architecture and measurements](research/REPORT.md)
 
-![The Rift running on WebGPU](research/screens/ink-rift.png)
+[Walk through Golden Meadow](https://godus-preview.superficial-link.workers.dev/?scene=meadow) · [Visit Kala Bazaar](https://godus-preview.superficial-link.workers.dev/?scene=bazaar) · [Choose your own world](https://godus-preview.superficial-link.workers.dev/)
+
+![Golden Meadow at sunset running on WebGPU](research/screens/meadow-sunset.png)
 
 *This screenshot shows the playable scene in Chromium using software WebGPU. Gallery art is an illustration of each destination. The playable world uses real-time stylized geometry. The original Godus research target is a Genie 3-like experience. This release is an experimental hybrid renderer and world simulator.*
 
 ## Explore the illustrated worlds
 
-Choose **Explore world** to start a new first-person world. **My worlds** keeps the original terrain, landmark positions, edits and scan coordinates for saves from versions 1 and 2. All newly created worlds use version 3.
+Enter any prompt or choose **Explore world** to start in first person. The same illustrated renderer handles local prompts, cloud designs and objects added during play. All five biomes use layered atmospheric depth, animated grass, clustered leaves and directional shadows. The seven landmark families share a regional palette for cloth, ceramics, light and masonry. A prompt can describe more than these procedural assets can represent. The local planner picks from that vocabulary and the optional cloud scans add surface detail.
+
+**My worlds** keeps the original terrain, landmark positions, edits and scan coordinates for saves from versions 1 and 2. All newly created worlds use version 3.
 
 Try *Cherry shrine at dusk*. Walk left toward the striped tent and approach the herd slowly. Watch the animals raise their heads, then run. Fly past the landmark, type *Make it rain*, and come back along the river. Try *Clear sunset* to bring back the original light. For taller grass, try *Golden meadow with a tower at sunset*.
 
-| Cherry shrine at dusk | Golden meadow with a tower at sunset |
+| Lantern shrine at midnight | The Rift |
 | --- | --- |
-| ![Blossoms by the water](research/screens/ink-bloom.png) | ![The tall harvest grass variant](research/screens/ink-harvest.png) |
+| ![A path to the lantern gate](research/screens/lantern-shrine.png) | ![The Rift](research/screens/ink-rift.png) |
+
+## Kala Bazaar at dusk
+
+| Earlier renderer | Current renderer |
+| --- | --- |
+| <img src="research/screens/bazaar-before.png" width="290" alt="Pale tower almost hidden in fog"> | <img src="research/screens/bazaar-after.png" width="290" alt="A lantern-lit tower, market stalls and a golden path"> |
+
+These are in-game WebGPU captures of a reconstructed desert scene with the same seed, weather and starting view at a 460 × 872 CSS pixel viewport. The updated portrait camera shows a wider angle. The two scene links above run locally in your browser and resume their own saves, separate from worlds you created. Use the back arrow to reach the gallery.
+
+On version 3 saves, the new renderer keeps your world seed, location and edits. Scans from the previous rendering style stay archived so their fog and building shapes cannot bleed into the updated view. They still count toward the view limits.
 
 ## Play locally
 
@@ -44,7 +58,7 @@ Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in t
 
 ## Ray tracing and Gaussian rendering
 
-Try *An alpine observatory surrounded by snowy pine trees at sunset*. Approach one of the spiral sculptures. Move sideways so the foreground crosses the skyline. The spiral sculptures, pierced stone tablets, dome and portal lip use bounded signed-distance ray tracing with surface normals, sky highlights and optional self-shadows. The rest of the world uses rasterized geometry. If frame times rise, the renderer drops secondary rays and lowers resolution. The solid surfaces remain visible when a Gaussian becomes too large or distorted to trust.
+Try *An alpine observatory surrounded by snowy pine trees at sunset*. Approach one of the spiral sculptures. Move sideways so the foreground crosses the skyline. The spiral sculptures, stone lamps, pierced tablets, dome and portal lip use bounded signed-distance ray tracing with surface normals, sky highlights and optional self-shadows. The rest of the world uses rasterized geometry. If frame times rise, the renderer drops secondary rays and lowers resolution. The solid surfaces remain visible when a Gaussian becomes too large or distorted to trust.
 
 The view archive uses a small table of camera positions to load two to four nearby scans. Capture starts with analytic geometry and color, with no model download on that path. The browser then refines uncertain regions. The diagnostic panel shows resident scans separately from saved views. Saves stay in this browser and origin. IndexedDB v1 saves migrate when opened with the new client.
 

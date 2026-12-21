@@ -278,6 +278,8 @@ export class Game {
     const width = innerWidth,
       height = innerHeight
     this.camera.aspect = width / height
+    if (this.sky.paint)
+      this.camera.fov = 67 + 16 * (1 - T.MathUtils.smoothstep(this.camera.aspect, 0.49, 1.12))
     this.camera.updateProjectionMatrix()
     this.renderer.setPixelRatio(
       min(devicePixelRatio, Math.sqrt((this.compact ? 921600 : 2073600) / (width * height))) *
@@ -600,7 +602,9 @@ export class Game {
       const p = mesh.geometry.boundingSphere!.center
       const d = Math.hypot(this.pose.x - p.x, this.pose.z - p.z)
       mesh.visible = d < 86
-      mesh.geometry.instanceCount = Math.ceil(count * (this.sky.paint!.tier.value * 0.66 + 0.34))
+      const nearby = 1 - T.MathUtils.smoothstep(d, 22, 56)
+      const fraction = this.sky.paint!.tier.value * 0.55 + 0.45
+      mesh.geometry.instanceCount = Math.ceil(count * fraction * (0.44 + 0.56 * nearby))
     }
     this.sky.tick(this.time, dt, this.camera.position)
     this.life?.tick(this.time, dt, this.camera.position, this.sky.waterLevel)
