@@ -74,15 +74,17 @@ try {
       }
       return Math.min(0.085, elapsed / 1000)
     }
+    // Carry the last frame's overshoot into the next leg. At low frame
+    // rates a single extra step is enough to miss the next interaction.
+    let forward = 0
     while (now - start < seconds * 1000) {
       key('ShiftLeft', true)
       key('KeyW', true)
-      let forward = 0,
-        broken = false,
+      let broken = false,
         restored = false
       while (forward < 2.35) {
         forward += await step()
-        if (!broken && forward > 1.09) {
+        if (!broken && forward > 1.3) {
           key('KeyE', true)
           key('KeyE', false)
           broken = true
@@ -134,9 +136,10 @@ try {
   console.log({ ...report, samples: report.samples.slice(-1) }, saved.pose, saved.pages, 'scans')
   assert.deepEqual(errors, [])
   assert.ok(report.laps >= 1 && saved.pages > 0 && saved.pages <= 64)
-  assert.ok(saved.edits.some((e) => e.broken === true) && saved.edits.at(-2).broken === false)
+  assert.equal(saved.edits.filter((e) => e.broken === true).length, report.laps)
+  assert.equal(saved.edits.filter((e) => e.broken === false).length, report.laps)
   assert.ok(saved.edits.some((e) => e.weather === 'rain'))
-  assert.ok(Math.hypot(saved.pose.x, saved.pose.z - 8) < 3 * report.laps)
+  assert.ok(Math.hypot(saved.pose.x, saved.pose.z - 8) < 3)
   const samples = report.samples.map((s) => s.stats.match(/(\d+) chunks/)).filter(Boolean)
   assert.ok(samples.length && samples.every((m) => Number(m[1]) <= 45))
 } finally {

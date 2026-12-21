@@ -102,6 +102,10 @@ Nearby tree crowns use a separate seeded field of 10 Gaussians per broadleaf clu
 
 ## Measured in this workspace
 
+**Illustrated browser run.** An initial version 3 build ran on Chromium with the SwiftShader software WebGPU adapter in a 640 × 390 viewport. Six out-and-back flights in The Rift took 329 seconds. With scans enabled, the run saved five camera views and 14 edits including two successful breaks and the weather changes. The diagnostic samples showed at most 45 terrain tiles. JavaScript heap usage ended near 43 MiB. These samples exclude GPU allocations, the browser process and other workers.
+
+The median frame interval was 833 ms and the 95th percentile was 1,867 ms on this shared CPU host. This is too slow for real-time play here. Other work ran concurrently during parts of the test. Physical GPU measurements are still needed for the desktop and phone targets. The original scripted return also accumulated eight units of overshoot across the six flights. The test now carries the fractional step across laps and requires each destruction to register, with the final pose within three units of the starting point.
+
 Run `npm run bench` for the route below. Both methods make eight observations on the same simulated out-and-back path. Coverage is the fraction of visible **grid cells** already inside a requested footprint. It does not measure filled image pixels.
 
 | Camera policy | Unique cells | Cells viewed from multiple positions | Route coverage |

@@ -14,7 +14,9 @@ Choose **Explore world** to start a new first-person world. **My worlds** keeps 
 
 Try *Cherry shrine at dusk*. Walk left toward the striped tent and approach the herd slowly. Watch the animals raise their heads, then run. Fly past the landmark, type *Make it rain*, and come back along the river. Try *Clear sunset* to bring back the original light. For taller grass, try *Golden meadow with a tower at sunset*.
 
-![A cherry shrine at sunset running in Chromium](research/screens/ink-bloom.png)
+| Cherry shrine at dusk | Golden meadow with a tower at sunset |
+| --- | --- |
+| ![Blossoms by the water](research/screens/ink-bloom.png) | ![The tall harvest grass variant](research/screens/ink-harvest.png) |
 
 ## Play locally
 
