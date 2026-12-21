@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 
 type Piece = {
-  mesh: T.InstancedMesh<T.BufferGeometry, T.MeshLambertMaterial>
+  mesh: T.InstancedMesh<T.BufferGeometry, T.Material>
   index: number
   matrix: T.Matrix4
   center: T.Vector3
@@ -63,9 +63,10 @@ export function fracture(root: T.Group) {
     const local = new T.Matrix4().makeTranslation(-obj.position.x, -obj.position.y, -obj.position.z)
     const tint = new T.Color()
     for (const [source, members] of batches) {
-      // Batch geometry and texture maps are shared. Give each batch its
-      // own material so that removing rubble can't dispose the original.
-      const mesh = new T.InstancedMesh(source.geometry, source.material.clone(), members.length)
+      // World-owned shader graphs live until exit. Only copy materials
+      // owned by individual meshes so rubble disposal is independent.
+      const material = source.material.userData.reuse ? source.material : source.material.clone()
+      const mesh = new T.InstancedMesh(source.geometry, material, members.length)
       mesh.castShadow = source.castShadow
       mesh.receiveShadow = source.receiveShadow
       members.forEach((p, i) => {

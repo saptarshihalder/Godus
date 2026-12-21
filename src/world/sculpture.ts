@@ -29,6 +29,7 @@ import {
   depth,
 } from 'three/tsl'
 import type { World } from '../model'
+import type { Paint } from './paint'
 import { height } from './land'
 
 type V = T.Node<'vec3'>
@@ -41,8 +42,24 @@ export function packedDepth(viewZ: F) {
   return vec3(high, code.sub(high.mul(256)), 0).div(255)
 }
 
-type Shape = 'braid' | 'ring' | 'dome'
+type Shape = 'carving' | 'braid' | 'ring' | 'dome'
 function field(p: V, shape: Shape) {
+  if (shape === 'carving') {
+    // Rounded basalt pierced through both faces. The chamfer on the
+    // opening and the recessed inlay survive even at oblique angles.
+    const q = p.abs().sub(vec3(0.74, 1.96, 0.32))
+    const slab = q
+      .max(0)
+      .length()
+      .add(min(max(q.x, max(q.y, q.z)), 0))
+      .sub(0.13)
+    const radius = vec2(p.x, p.y.sub(0.85)).length()
+    const hole = float(0.39)
+      .add(smoothstep(0.25, 0.45, p.z.abs()).mul(0.076))
+      .sub(radius)
+    const groove = vec2(radius.sub(0.644), p.z.abs().sub(0.46)).length().sub(0.047)
+    return max(slab, max(hole, groove.negate())).mul(0.87)
+  }
   if (shape === 'ring') {
     // A continuous bullnose around the segmented keystones.
     const profile = vec2(p.xy.length().sub(9.82), p.z)
@@ -69,6 +86,7 @@ function trace(
   capture: ReturnType<typeof captureFlag>,
   tint: ReturnType<typeof skyTint>,
   shadowSteps: ReturnType<typeof quality>,
+  paint?: Paint,
 ) {
   const m = new T.MeshBasicNodeMaterial({ side: T.BackSide, fog: false })
   m.allowOverride = false
@@ -114,7 +132,7 @@ function trace(
       d = vec3(1, 1, 1)
     const tap = (u: V) => u.mul(map(p.add(u.mul(0.004))))
     const n = tap(a).add(tap(b)).add(tap(c)).add(tap(d)).normalize().toVar()
-    const light = vec3(-0.68, 0.65, 0.38).normalize()
+    const light = paint?.sun ?? vec3(-0.68, 0.65, 0.38).normalize()
     const origin2 = p.add(n.mul(0.024))
     const distance = float(0.055).toVar(),
       visibility = float(1).toVar()
@@ -128,7 +146,12 @@ function trace(
         })
       })
     })
-    const diffuse = dot(n, light).max(0).mul(visibility)
+    const energy = dot(n, light).max(0).mul(visibility)
+    const diffuse = paint
+      ? smoothstep(0.15, 0.175, energy)
+          .mul(0.42)
+          .add(smoothstep(0.62, 0.655, energy).mul(0.47))
+      : energy
     const r = reflect(dir, n)
     const fresnel = dot(n, dir.negate()).clamp(0, 1).oneMinus().pow(4)
     const vein = sin(p.y.mul(9).add(sin(p.x.mul(7).add(p.z.mul(3))).mul(1.7)))
@@ -160,9 +183,9 @@ export class Sculptures {
   tint = skyTint()
   shadows = quality()
   root = new T.Group()
-  constructor(world: World) {
+  constructor(world: World, paint?: Paint) {
     const add = (shape: Shape, half: T.Vector3, x: number, y: number, z: number) => {
-      const mesh = trace(shape, half, this.capture, this.tint, this.shadows)
+      const mesh = trace(shape, half, this.capture, this.tint, this.shadows, paint)
       mesh.position.set(x, y, z)
       this.root.add(mesh)
     }
@@ -170,8 +193,16 @@ export class Sculptures {
     if (world.design.landmark === 'ring')
       add('ring', new T.Vector3(10.1, 10.1, 0.28), 0, base + 14, -26.59)
     if (world.design.landmark === 'dome') add('dome', new T.Vector3(6.8, 6.8, 6.8), 0, base + 11, -28)
+    if (paint)
+      for (const x of [-7.5, 7.5]) {
+        const foundation = height(world, x, -17)
+        if (foundation > 0.28) add('carving', new T.Vector3(0.91, 2.12, 0.48), x, foundation + 1.84, -17)
+      }
     // A pair of carved sentinels flanks the arrival path.
-    for (const x of [-4.6, 4.6])
-      add('braid', new T.Vector3(1.04, 2.25, 1.04), x, height(world, x, -2.8) + 2.05, -2.8)
+    for (const x of [-4.6, 4.6]) {
+      const foundation = height(world, x, -2.8)
+      if (paint && foundation < 0) continue
+      add('braid', new T.Vector3(1.04, 2.25, 1.04), x, foundation + 2.05, -2.8)
+    }
   }
 }

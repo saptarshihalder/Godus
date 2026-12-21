@@ -62,6 +62,7 @@ const b64 = z
   .max(950000)
   .regex(/^[A-Za-z0-9+/]+={0,2}$/)
 const imageRequest = z.object({
+  style: z.literal('illustrated').optional(),
   prompt: text,
   design: layout,
   seed: z.number().int().nonnegative(),
@@ -78,7 +79,7 @@ const fail = (status: number) =>
 
 async function run(ai: Ai, kind: string, input: unknown) {
   if (kind === 'generate') {
-    const { prompt, seed, guide, reference, design, id } = imageRequest.parse(input)
+    const { prompt, seed, guide, reference, design, id, style } = imageRequest.parse(input)
     const form = new FormData()
     form.set('width', '512')
     form.set('height', '512')
@@ -86,7 +87,10 @@ async function run(ai: Ai, kind: string, input: unknown) {
     form.set(
       'prompt',
       (
-        'Transform image 0 into a highly detailed realistic environment. Preserve its camera, horizon, perspective, silhouettes, walkable paths and placement exactly. No people, text or overlays. ' +
+        (style === 'illustrated'
+          ? 'Transform image 0 into an original illustrated fantasy landscape with bold pigments, clean colored ink edges, cel shadow bands and hand-painted materials. Avoid baked highlights and cast shadows. '
+          : 'Transform image 0 into a highly detailed realistic environment. ') +
+        'Preserve its camera, horizon, perspective, silhouettes, walkable paths and placement exactly. No people, text or overlays. ' +
         (reference ? 'Match the same architecture and materials as image 1. ' : '') +
         'Natural surface detail and neutral diffuse lighting. ' +
         design.biome +

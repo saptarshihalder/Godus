@@ -25,6 +25,18 @@ flowchart LR
 
 **Neural surface reconstruction.** A 90-degree offscreen camera produces a 512-square guide and a linear depth buffer. Use the same camera to unproject the resulting imagery. In cloud mode, the guide and an optional resident reference constrain a one-image FLUX.2 request. In local mode, the guide supplies color directly. For generated images, Depth Anything V2 Small predicts relative depth. Local images already have renderer depth and skip the external model. Fit inverse depth to the scaffold by least squares and limit corrections to avoid displacing fixed landmarks. If depth inference fails, use renderer depth. A dedicated worker reprojects previous samples, rejects occluded history, and ranks 64-square tiles by depth discontinuities. Only the top five tiles go through the small repair network. It runs once per selected **view**, outside the frame loop.
 
+## Version 3 landscapes
+
+The renderer starts from a saved world seed, a design and an ordered edit log. Version 3 assigns the same height function to the terrain worker, camera, animals and projectile contacts. A sample includes slope, exposure, moisture, concavity, path coverage and vegetation density. The stream carves the basin. A seeded trail crosses it on small plank bridges. Terrain colors, flower patches, branch positions, slopes and grazing ground remain tied to coordinates when the player turns around. Harvest and autumn prompts also affect grass height and pigment.
+
+A worker transfers the position, normal, color and grass arrays for one tile at a time. The first nine tiles have 64 subdivisions per side. The outer 36 have 32. Where grids meet, each odd vertex on the fine edge takes the average of its two coarse neighbors in all three buffers. A regression test checks both axes at a negative tile coordinate. The main thread rejects results for a previous region before allocating GPU resources. A persistent shader palette serves new scenery as chunks enter and leave the scene.
+
+**Light and motion.** A periodic cloud texture drives both sky billows and projected shadows. The directional shadow camera moves in whole light-space texels. A lookup table shapes the cel bands. Relative depth steps mark the near side of a contour. Foliage suppresses the ink pass to avoid drawing a black line around every grass blade. Water compares opaque depth with its own surface for the foam band. Animated blades share one instanced root record per tuft, with bend driven by exposure, breeze and player distance.
+
+**Inhabitants.** A small articulated herd, two camp residents and a flock share three instance buffers. The nearest camp activates its occupants. They fade at distance and leave the ground when flooded. These are procedural behaviors. Animals can still intersect props, and their trajectories start over on reload. Moving bodies, foliage, birds, water and effects are withheld from the RGB-D evidence. Version 3 labels saved views with light, weather and flood state. Incompatible views stay archived for the return trip and cannot seed the current reconstruction. Changing weather alone does not reset the cloud allowance.
+
+**Frame budget.** The controller tracks 30-frame windows, leaving out the longest two samples. Two overloaded windows lower quality. Five consecutive long frames also trigger a drop. Six windows at the target rate allow one recovery step. The levels control pixel count, secondary rays, shadow resolution, grass count and precipitation. Primary surfaces and terrain alignment are independent of the level. Use the optional `npm run tour` test in the README for device measurements.
+
 ## Streaming and fallback
 
 The archive borrows the working-set idea from out-of-core inference. The unit of paging is a camera observation, not a layer of a language model. An IndexedDB catalog indexes up to 64 poses, timestamps, sources and edit revisions. Only the most relevant two to four camera observations enter reconstruction. The rank combines current distance, predicted distance, angular disagreement and a retention bonus. Prediction uses measured velocity with a 12-unit lookahead cap. The runtime defers capture once it has a nearby pair with appropriate headings. Cloud generation is metered independently from local capture. The camera benchmark below measures the original scoring policy in isolation.
@@ -35,7 +47,7 @@ The first pass unprojects the rendered RGB-D guide into Gaussian surfaces withou
 
 ## Bounded ray tracing
 
-The two near-path sculptures, observatory dome and ring lip use fragment-stage sphere tracing restricted to their bounding boxes. The spiral field folds two helical arms around a sphere and cylindrical foot. Its scaled distance estimate limits overshoot. Primary rays take up to 52 steps for the spiral and 30 for simpler shapes. Four nearby field evaluations estimate the normal. A short secondary ray estimates self-shadow. It does not trace the rest of the scene. The specular highlight uses a procedural sky reflection.
+The near-path spirals, pierced stone tablets, observatory dome and ring lip use fragment-stage sphere tracing restricted to their bounding boxes. The spiral field folds two helical arms around a sphere and cylindrical foot. Its scaled distance estimate limits overshoot. Primary rays take up to 52 steps for the spiral and 30 for simpler shapes. Four nearby field evaluations estimate the normal. A short secondary ray estimates self-shadow. It does not trace the rest of the scene. The specular highlight uses a procedural sky reflection.
 
 On a hit, the shader writes perspective depth and can encode the same hit distance during off-axis capture. A ray that misses discards the fragment. This keeps the box itself out of depth and scan history. The base geometry remains the occlusion reference during asynchronous scan processing. The field is a rendering technique and does not provide a complete collision model.
 
@@ -59,7 +71,7 @@ The GPU projects the corners of the ±3σ parallelogram and interpolates Gaussia
 
 Every scan fragment must pass the hardware depth test and have a nearby opaque surface. Compare the fragment's camera-space depth to a linearized copy of the opaque depth buffer. Fade over a gap of 0.6% to 1.8% of the fragment depth, with one world unit as the minimum denominator. This also suppresses floating fragments in older saved scans. The test uses single-sample depth because WebGPU cannot directly copy multisampled depth into a single-sample texture. After compositing, FXAA smooths outlines in sRGB display space. The capture pass bypasses this filter to preserve exact depth bytes. Fine details can still alias at low resolution. Local guide and repair samples get 18% of the usual opacity to protect fine detail in the original surface. Model-generated views keep the full weight. Procedural canopy splats have an independent size filter and require no backing surface.
 
-### Interaction check
+### Version 2 interaction check
 
 | Before the depth fix | After the depth, edge and throw fixes |
 | --- | --- |
@@ -86,7 +98,7 @@ The neighbor search and thresholds implement an approximate gluing rule. They do
 
 A Web Worker merges scans and sorts the centers into 4,096 back-to-front depth bins. Translation changes all projected center depths by the same offset, so it preserves their order. A turn of about 1.5° can trigger an update, at most once per 65 ms. Only triangle indices are returned for a turn. Asynchronous order can lag on fast turns and intersecting splats can still swap. New fields blend in over 480 ms. Geometry edits remove invalid surfaces immediately.
 
-Nearby tree crowns use a separate seeded field of 48 Gaussians per tree, with stable procedural draw order and distance attenuation. This layer is available without a scan. It is excluded from guide images and cannot corroborate a model prediction. Exponential smoothing filters pointer input, terrain following, water height and lighting independently of the render interval.
+Nearby tree crowns use a separate seeded field of 10 Gaussians per broadleaf cluster or pine in version 3 and 48 per tree in earlier worlds, with stable procedural draw order and distance attenuation. This layer is available without a scan. It is excluded from guide images and cannot corroborate a model prediction. Exponential smoothing filters pointer input, terrain following, water height and lighting independently of the render interval.
 
 ## Measured in this workspace
 

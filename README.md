@@ -4,9 +4,17 @@ A WebGPU experiment in creating explorable worlds on a student budget. Walk past
 
 [Open the training notebook in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/Godus.ipynb) · [Kaggle-compatible notebook](research/Godus.ipynb) · [Architecture and measurements](research/REPORT.md)
 
-![The Rift running on WebGPU](research/screens/rift-webgpu.png)
+![The Rift running on WebGPU](research/screens/ink-rift.png)
 
 *This screenshot shows the playable scene in Chromium using software WebGPU. Gallery art is an illustration of each destination. The playable world uses real-time stylized geometry. The original Godus research target is a Genie 3-like experience. This release is an experimental hybrid renderer and world simulator.*
+
+## Explore the illustrated worlds
+
+Choose **Explore world** to start a new first-person world. **My worlds** keeps the original terrain, landmark positions, edits and scan coordinates for saves from versions 1 and 2. All newly created worlds use version 3.
+
+Try *Cherry shrine at dusk*. Walk left toward the striped tent and approach the herd slowly. Watch the animals raise their heads, then run. Fly past the landmark, type *Make it rain*, and come back along the river. Try *Clear sunset* to bring back the original light. For taller grass, try *Golden meadow with a tower at sunset*.
+
+![A cherry shrine at sunset running in Chromium](research/screens/ink-bloom.png)
 
 ## Play locally
 
@@ -34,12 +42,12 @@ Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in t
 
 ## Ray tracing and Gaussian rendering
 
-Try *An alpine observatory surrounded by snowy pine trees at sunset*. Approach one of the spiral sculptures. Move sideways so the foreground crosses the skyline. The spiral pair, dome and portal lip use bounded signed-distance ray tracing with surface normals, sky highlights and optional self-shadows. The rest of the world uses rasterized geometry. If frame times rise, the renderer drops secondary rays and lowers resolution. The solid surfaces remain visible when a Gaussian becomes too large or distorted to trust.
+Try *An alpine observatory surrounded by snowy pine trees at sunset*. Approach one of the spiral sculptures. Move sideways so the foreground crosses the skyline. The spiral sculptures, pierced stone tablets, dome and portal lip use bounded signed-distance ray tracing with surface normals, sky highlights and optional self-shadows. The rest of the world uses rasterized geometry. If frame times rise, the renderer drops secondary rays and lowers resolution. The solid surfaces remain visible when a Gaussian becomes too large or distorted to trust.
 
 The view archive uses a small table of camera positions to load two to four nearby scans. Capture starts with analytic geometry and color, with no model download on that path. The browser then refines uncertain regions. The diagnostic panel shows resident scans separately from saved views. Saves stay in this browser and origin. IndexedDB v1 saves migrate when opened with the new client.
 
 
-![The alpine observatory rendered on WebGPU](research/screens/observatory-webgpu.png)
+![The alpine observatory rendered on WebGPU](research/screens/ink-frost.png)
 
 Every world gets a local Gaussian layer on nearby tree crowns. **Scan** adds a second layer fitted to captured surfaces. Walk around the first landmark, rotate to see it from the side, then return. Use **Pulse** to see the number of reconstructed Gaussians and the subset fused across independent views. Toggle **Scan** to compare against the base landscape. The tree layer stays visible.
 
@@ -55,6 +63,8 @@ npm run check:worker
 npx playwright install chromium
 npm run e2e
 ```
+
+Run `npm run tour` after building for an optional five-minute flight, scan, weather and destruction test. It writes timing samples, JavaScript heap usage in MiB, and saved state to `artifacts/tour.json`. Set `SOFTWARE_GPU=1` on headless Linux to use SwiftShader. The renderer targets 60 fps on laptops and 30 on devices with coarse pointers. These are tuning targets. Use **Pulse** on the intended hardware to see the measured frame times.
 
 Set CHROMIUM_PATH to use a system Chromium. Playwright exercises a software WebGPU adapter for functional checks. Use a real device to measure interactive speed. The prebuild step splits the ONNX Runtime Web binary and FP32 model into chunks smaller than 5 MiB so that the static site also fits Cloudflare preview limits.
 

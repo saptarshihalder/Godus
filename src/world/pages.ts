@@ -1,12 +1,19 @@
 import type { World, Pose, EventLog } from '../model'
 import type { Patch } from './frontier'
 
-export type Page = Pick<Patch, 'id' | 'world' | 'view' | 'created' | 'source' | 'revision'>
+export type Page = Pick<
+  Patch,
+  'id' | 'world' | 'view' | 'created' | 'source' | 'revision' | 'appearance'
+>
 export const cloudLimit = 8
 export const archiveLimit = 64
 export function header(p: Patch): Page {
-  const { id, world, view, created, source, revision } = p
-  return { id, world, view, created, source, revision }
+  const { id, world, view, created, source, revision, appearance } = p
+  return { id, world, view, created, source, revision, appearance }
+}
+
+export function appearance(w: World, state: { light: string; weather: string; flood: boolean }) {
+  return w.version === 3 ? [state.light, state.weather, Number(state.flood)].join('/') : undefined
 }
 
 export function capacity(memoryGiB: number, compact: boolean) {
@@ -64,7 +71,10 @@ export function replayEdits(p: Patch, events: EventLog[]) {
     for (let i = 0; i < p.points.length; i += 7) {
       const px = p.points[i],
         pz = p.points[i + 2]
-      const main = Math.hypot(px, pz + 28) < 16 || Math.hypot(Math.abs(px) - 4.6, pz + 2.8) < 1.6
+      const main =
+        (p.appearance && Math.abs(px) < 25 && Math.abs(pz + 28) < 3) ||
+        Math.hypot(px, pz + 28) < 16 ||
+        Math.hypot(Math.abs(px) - 4.6, pz + 2.8) < 1.6
       if ((op.broken !== undefined && main) || (op.spawn && Math.hypot(px - x, pz - z) < 6))
         p.points[i + 6] = 0
     }

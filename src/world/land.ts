@@ -1,3 +1,5 @@
+import { monument } from './monuments'
+import { basin } from './field'
 import * as T from 'three/webgpu'
 import { hash, random, type World, type Design, type Edit } from '../model'
 const { sin, cos, abs, max, min, floor, PI } = Math
@@ -29,6 +31,7 @@ export function river(z: number) {
   return 12 + 5 * sin(0.062 * z) + 3 * sin(0.13 * z)
 }
 export function height(w: World, x: number, z: number) {
+  if (w.version === 3) return basin(w, x, z)
   const s = w.seed,
     b = w.design.biome,
     n = (k: number) => noise(x / k, z / k, s)
@@ -93,7 +96,65 @@ function branchTier() {
   g.computeVertexNormals()
   return g
 }
+function crown() {
+  const g = new T.IcosahedronGeometry(1, 1),
+    pos = g.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i)
+    const r = 1 + 0.13 * sin(x * 7 + z * 9) * cos(y * 11 - z * 4) + 0.11 * sin(x * 9 - y * 5)
+    pos.setXYZ(i, x * r, y * r, z * r)
+  }
+  g.computeVertexNormals()
+  return g
+}
+// A shared spray cuts a serrated, hand-drawn silhouette into the canopy.
+// Polygon leaves don't need alpha textures or transparent sorting.
+function leaves() {
+  const positions: number[] = [],
+    normals: number[] = [],
+    colors: number[] = []
+  const r = random(45)
+  for (let i = 0; i < 64; i++) {
+    const theta = i * 2.4,
+      y = r() * 1.8 - 0.9,
+      reach = Math.sqrt(1 - y * y)
+    const n = new T.Vector3(cos(theta) * reach, y, sin(theta) * reach)
+    const center = n.clone().multiplyScalar(0.93 + r() * 0.12)
+    const right = new T.Vector3(-sin(theta), 0, cos(theta)).multiplyScalar(0.038 + r() * 0.066)
+    const axis = n
+      .clone()
+      .multiplyScalar(0.12 + r() * 0.12)
+      .add(new T.Vector3(0, r() * 0.22 - 0.14, 0))
+    const a = center.clone().sub(axis),
+      b = center.clone().add(right),
+      c = center.clone().add(axis),
+      d = center.clone().sub(right)
+    const normal = n
+      .clone()
+      .add(new T.Vector3(0, 0.84, 0))
+      .normalize()
+    const v = 0.72 + r() * 0.66
+    for (const pt of [a, b, c, c, d, a]) {
+      positions.push(...pt.toArray())
+      normals.push(...normal.toArray())
+      colors.push(v, v, v * 0.8)
+    }
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  return g
+}
 const geos = {
+  spray: leaves(),
+  leaf: crown(),
+  bud: new T.IcosahedronGeometry(1),
+  petal: new T.OctahedronGeometry(1),
+  bark: new T.CylinderGeometry(0.55, 1, 1, 7),
+  fern: branchTier(),
   stone: new T.DodecahedronGeometry(1),
   box: new T.BoxGeometry(1, 1, 1),
   plank: new T.BoxGeometry(1, 1, 1),
@@ -170,18 +231,42 @@ export class Batch {
     if (!group) this.parts.set(kind, (group = []))
     group.push({ m: tmp.matrix.clone(), c: new T.Color(color) })
   }
-  build() {
+  branch(a: T.Vector3, b: T.Vector3, width: number, color: string) {
+    const d = b.clone().sub(a)
+    const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.clone().normalize())
+    const m = new T.Matrix4().compose(
+      a.clone().lerp(b, 0.5),
+      q,
+      new T.Vector3(width, d.length() * 1.08, width),
+    )
+    if (!this.parts.has('bark')) this.parts.set('bark', [])
+    this.parts.get('bark')!.push({ m, c: new T.Color(color) })
+  }
+  build(illustrated = false) {
     const root = new T.Group()
     for (const [shape, parts] of this.parts) {
       const wood = shape === 'plank',
         stone = shape === 'stone' || shape === 'box'
       const mat = new T.MeshLambertMaterial({
-        map: wood ? surfaceMap('brown_planks_03') : stone ? surfaceMap('mossy_rock') : stoneNoise(),
+        vertexColors: shape === 'spray',
+        map: illustrated
+          ? null
+          : wood
+            ? surfaceMap('brown_planks_03')
+            : stone
+              ? surfaceMap('mossy_rock')
+              : stoneNoise(),
         side: shape === 'pine' ? T.DoubleSide : T.FrontSide,
       })
       mat.color.setScalar(wood ? 1.6 : stone ? 1.82 : 1)
       const mesh = new T.InstancedMesh(geos[shape], mat, parts.length)
-      mesh.castShadow = shape !== 'blade'
+      mesh.userData.paint =
+        shape === 'bud' || shape === 'leaf' || shape === 'fern' || shape === 'spray'
+          ? 'leaves'
+          : shape === 'plank' || shape === 'bark'
+            ? 'wood'
+            : 'stone'
+      mesh.castShadow = shape !== 'blade' && shape !== 'spray' && shape !== 'bud' && shape !== 'petal'
       mesh.receiveShadow = true
       parts.forEach((p, i) => {
         mesh.setMatrixAt(i, p.m)
@@ -259,14 +344,21 @@ function tree(
   }
   return spread
 }
-export function structure(kind: NonNullable<Edit['spawn']>, design: Design, scale = 1, traced = false) {
+export function structure(
+  kind: NonNullable<Edit['spawn']>,
+  design: Design,
+  scale = 1,
+  traced = false,
+  illustrated = false,
+) {
   const b = new Batch(),
     r = random(761),
     col = design.accent
   const stone = '#695441',
     pale = '#dec095',
     dark = '#41312a'
-  if (kind === 'ring') {
+  if (illustrated) monument(b, kind, design, traced)
+  else if (kind === 'ring') {
     for (let i = 0; i < 68; i++) {
       const a = (tau * i) / 68,
         x = cos(a),
@@ -336,7 +428,7 @@ export function structure(kind: NonNullable<Edit['spawn']>, design: Design, scal
     for (let j = 0; j < 22; j++)
       b.add('box', j % 3 ? stone : pale, 0, j * 0.75, 0, 18 - j * 0.81, 0.78, 18 - j * 0.81)
   } else b.add('ball', col, 0, 1, 0, 0.6, 0.6, 0.6)
-  const root = b.build()
+  const root = b.build(illustrated)
   if (kind === 'ring') {
     const gl = new T.Mesh(
       new T.TorusGeometry(9.88, 0.135, 8, 100),

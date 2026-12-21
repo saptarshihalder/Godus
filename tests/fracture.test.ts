@@ -22,30 +22,31 @@ function instances(root: T.Group) {
 }
 
 test('fracture conserves each original instance, material tint and world transform across all landmarks', () => {
-  for (const kind of landmark.options) {
-    const original = structure(kind, featured[0].design, 1, true)
-    original.position.set(0, 2.17, -28)
-    original.rotation.y = 0.71
-    const before = instances(original)
-    const parts = fracture(original)
-    assert.ok(parts.length > 1 && parts.length <= 18, kind)
-    assert.ok(parts.every(({ half }) => Math.min(half.x, half.y, half.z) > 0))
-    const after = parts.flatMap(({ obj }) => instances(obj))
-    assert.equal(after.length, before.length, kind)
-    for (const { geometry, color, matrix } of before) {
-      const found = after.findIndex(
-        (p) =>
-          p.geometry === geometry &&
-          p.color.equals(color) &&
-          matrix.elements.every((v, i) => Math.abs(v - p.matrix.elements[i]) < 0.00001),
-      )
-      assert.notEqual(found, -1, kind)
-      after.splice(found, 1)
+  for (const illustrated of [false, true])
+    for (const kind of landmark.options) {
+      const original = structure(kind, featured[0].design, 1, true, illustrated)
+      original.position.set(0, 2.17, -28)
+      original.rotation.y = 0.71
+      const before = instances(original)
+      const parts = fracture(original)
+      assert.ok(parts.length > 1 && parts.length <= 18, kind)
+      assert.ok(parts.every(({ half }) => Math.min(half.x, half.y, half.z) > 0))
+      const after = parts.flatMap(({ obj }) => instances(obj))
+      assert.equal(after.length, before.length, kind)
+      for (const { geometry, color, matrix } of before) {
+        const found = after.findIndex(
+          (p) =>
+            p.geometry === geometry &&
+            p.color.equals(color) &&
+            matrix.elements.every((v, i) => Math.abs(v - p.matrix.elements[i]) < 0.00001),
+        )
+        assert.notEqual(found, -1, kind)
+        after.splice(found, 1)
+      }
+      for (const { obj } of parts) dispose(obj)
+      assert.deepEqual(instances(original), before)
+      dispose(original)
     }
-    for (const { obj } of parts) dispose(obj)
-    assert.deepEqual(instances(original), before)
-    dispose(original)
-  }
 })
 test('rotated debris stays above ground using the projected height of its corners', () => {
   const half = new T.Vector3(3, 5, 2)

@@ -7,6 +7,7 @@ export type Patch = {
   image: string
   source?: 'cloud' | 'local' | 'guide'
   revision?: number
+  appearance?: string
   points: Float32Array
   // One pair of tangent vectors per sample. Older IndexedDB saves omit them.
   axes?: Float32Array

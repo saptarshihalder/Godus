@@ -110,7 +110,15 @@ export async function draw(
   return (
     await request(
       'generate',
-      { prompt: w.prompt, seed: w.seed, design: w.design, id, guide, reference },
+      {
+        prompt: w.prompt,
+        style: w.version === 3 ? 'illustrated' : undefined,
+        seed: w.seed,
+        design: w.design,
+        id,
+        guide,
+        reference,
+      },
       signal,
     )
   ).image as string

@@ -1,7 +1,6 @@
 import * as T from 'three/webgpu'
 import { ease } from './surface'
 import {
-  color,
   mix,
   positionWorld,
   sin,
@@ -17,6 +16,17 @@ import {
   smoothstep,
 } from 'three/tsl'
 import { random, type World, stateOf } from '../model'
+import { Paint, cloudMap } from './paint'
+import { hues } from './field'
+import {
+  output,
+  vec4,
+  cameraPosition,
+  positionView,
+  viewportLinearDepth,
+  cameraFar,
+  cameraNear,
+} from 'three/tsl'
 import { palettes } from './land'
 const { PI, cos, sin: S } = Math
 function skyMap() {
@@ -54,7 +64,7 @@ function ridge(w: World, layer: number) {
   const geo = new T.PlaneGeometry(1, 1, sections, rows)
   const positions = geo.attributes.position,
     colors = []
-  const base = new T.Color(palettes[w.design.biome][2]),
+  const base = new T.Color(w.version === 3 ? hues[w.design.biome][5] : palettes[w.design.biome][2]),
     seed = (w.seed % 100) * 0.1 + layer * 25
   const snow = w.design.biome !== 'ember' && w.design.biome !== 'isles'
   for (let i = 0; i <= sections; i++) {
@@ -73,10 +83,14 @@ function ridge(w: World, layer: number) {
       const t = j / rows
       const ridge = Math.abs(S(phi * 41 + 2 * S(phi * 11) + t * 4)) + 0.6 * S(phi * 81 + t * 5)
       const radius = 148 + layer * 36 + 42 * t + 11 * ridge + 13 * S(phi * 7)
-      const h = -24 + (elevation * 0.84 + layer * 29 + 17 * ridge) * t + S(135 * phi + t * 7) * 2.4
+      const h =
+        w.version === 3
+          ? -21 + (elevation * 0.53 + layer * 31 + ridge * 14 + 14) * t + S(93 * phi + t * 4) * 2
+          : -24 + (elevation * 0.84 + layer * 29 + 17 * ridge) * t + S(135 * phi + t * 7) * 2.4
       positions.setXYZ(i + j * (sections + 1), radius * S(a), h, radius * cos(a))
       const c = base.clone().multiplyScalar(0.38 + 0.07 * ridge)
-      if (snow) c.lerp(new T.Color(0xe4e6e7), T.MathUtils.smoothstep(h + ridge * 15, 44, 66))
+      if (snow && (w.version !== 3 || layer > 0))
+        c.lerp(new T.Color(0xe4e6e7), T.MathUtils.smoothstep(h + ridge * 15, 44, 66))
       colors.push(...c.toArray())
     }
   }
@@ -88,12 +102,24 @@ function ridge(w: World, layer: number) {
         rgb[3 * (j * (sections + 1) + i) + k] = colors[3 * (i * (rows + 1) + j) + k]
   geo.setAttribute('color', new T.BufferAttribute(rgb, 3))
   geo.computeVertexNormals()
+  if (w.version === 3) {
+    const m = new T.MeshBasicNodeMaterial({ vertexColors: true, side: T.DoubleSide, fog: false })
+
+    m.colorNode = vec3(1)
+    m.userData.layer = layer
+    // A colored veil between the contours keeps them readable at sunset.
+    const mesh = new T.Mesh(geo, m)
+    mesh.userData.ridge = layer + 1
+    return mesh
+  }
   return new T.Mesh(
     geo,
     new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true }),
   )
 }
 export class Atmosphere {
+  private right = new T.Vector3()
+  private up = new T.Vector3()
   sky = new T.Group()
   waterLevel = 0
   surfaceTint = new T.Color()
@@ -122,11 +148,14 @@ export class Atmosphere {
   birds = new T.Group()
   water: T.Mesh
   fog = new T.FogExp2(0xbcd5e1, 0.009)
-  noise = skyMap()
+  noise: T.Texture
+  paint?: Paint
   constructor(
     public w: World,
     scene: T.Scene,
   ) {
+    this.noise = w.version === 3 ? cloudMap() : skyMap()
+    if (w.version === 3) this.paint = new Paint(this.noise)
     scene.fog = this.fog
     this.sun.position.set(-45, 42, -24)
     this.sun.castShadow = true
@@ -151,12 +180,27 @@ export class Atmosphere {
     mat.colorNode = clouds
       .add(vec3(1, 0.79, 0.48).mul(sun.pow(20).mul(0.55).add(sun.pow(1900).mul(3))))
       .add(stars.mul(this.night).mul(0.75))
+    if (this.paint) mat.colorNode = this.paint.sky(dir, this.horizon.rgb, this.zenith.rgb, this.night)
     const dome = new T.Mesh(new T.SphereGeometry(425, 54, 34), mat)
     dome.renderOrder = -10
     this.sky.add(dome)
     this.sky.add(ridge(w, 0), ridge(w, 1))
+    if (this.paint)
+      for (const mesh of this.sky.children) {
+        if (!(mesh instanceof T.Mesh) || !mesh.userData.ridge) continue
+        const layer = mesh.userData.ridge
+        const h = smoothstep(5, 97, positionLocal.y)
+        mesh.material.outputNode = vec4(
+          mix(
+            output.rgb.mul(this.paint.tint),
+            this.horizon.rgb,
+            float(layer === 1 ? 0.57 : 0.75).sub(h.mul(0.29)),
+          ),
+          1,
+        )
+      }
     if (w.design.biome === 'ember') {
-      const planet = new T.Mesh(
+      const planet: T.Mesh = new T.Mesh(
         new T.SphereGeometry(56, 45, 24),
         new T.MeshBasicMaterial({ color: 0xffcb8d, fog: false }),
       )
@@ -171,6 +215,25 @@ export class Atmosphere {
         }),
       )
       orbit.rotation.set(1.26, 0, -0.24)
+      if (this.paint) {
+        const planetInk = new T.MeshBasicNodeMaterial({ fog: false })
+        const lat = positionLocal.y.mul(0.29).add(sin(positionLocal.x.mul(0.11)).mul(0.66))
+        const band = smoothstep(-0.38, 0.65, sin(lat.add(sin(lat.mul(2.4)).mul(0.38))))
+        const crescent = smoothstep(
+          -0.28,
+          0.02,
+          positionLocal.x.negate().sub(positionLocal.z.mul(0.34)).div(56),
+        )
+        planetInk.colorNode = mix(
+          vec3(0.18, 0.081, 0.18),
+          mix(vec3(0.81, 0.31, 0.18), vec3(1, 0.67, 0.25), band),
+          crescent,
+        )
+        if (!Array.isArray(planet.material)) planet.material.dispose()
+        planet.material = planetInk
+        planet.scale.setScalar(0.69)
+        orbit.material.opacity = 0.42
+      }
       planet.rotation.z = 0.4
       planet.add(orbit)
       planet.position.set(103, 80, -210)
@@ -194,6 +257,19 @@ export class Atmosphere {
     water.positionNode = positionLocal.add(
       vec3(0, 0, sin(positionLocal.y.mul(1.9).add(time)).mul(0.067)),
     )
+    if (this.paint) {
+      const depth = viewportLinearDepth.mul(cameraFar.sub(cameraNear)).add(cameraNear)
+      water.depthWrite = false
+      water.opacity = 0.95
+      water.positionNode = positionLocal
+      water.colorNode = this.paint.water(
+        positionWorld,
+        this.waterTint.rgb,
+        this.horizon.rgb,
+        cameraPosition.sub(positionWorld).normalize(),
+        depth.add(positionView.z),
+      )
+    }
     this.water = new T.Mesh(new T.PlaneGeometry(340, 340, 2, 250), water)
     this.water.rotation.x = -PI / 2
     const birdGeo = new T.BufferGeometry()
@@ -228,6 +304,15 @@ export class Atmosphere {
     goal.ambient.set(n ? '#c09dff' : d ? '#ffd6c7' : '#dbefff')
     goal.sunlight = n ? 1.45 : overcast ? 1.5 : 3.85
     goal.skylight = n ? 0.86 : 1.18
+    if (this.paint) {
+      goal.zenith.set(n ? '#171944' : overcast ? '#424d7d' : d ? '#995e95' : '#1287ce')
+      goal.horizon.set(n ? '#76699e' : overcast ? '#bbc9cf' : d ? '#ffc47a' : '#c8ebfb')
+      goal.ambient.set(n ? '#8998f7' : d ? '#c4b0ed' : '#b4dcff')
+      goal.skylight = n ? 0.82 : 1.68
+      goal.sunlight = n ? 1.23 : overcast ? 1.36 : d ? 3.62 : 3.22
+      this.ambient.groundColor.set(n ? '#71528d' : '#ffce9a')
+      this.waterTint.value.set('#159aa8')
+    }
     this.rain.visible = s.weather === 'rain' || s.weather === 'snow'
     this.rain.material.opacity = s.weather === 'snow' ? 1 : 0.5
     this.rain.material.color.set(s.weather === 'snow' ? 'white' : '#c2deff')
@@ -243,6 +328,16 @@ export class Atmosphere {
     this.fog.color.copy(this.horizon.value)
     this.fog.density += k * (target.density - this.fog.density)
     this.night.value += k * (target.night - this.night.value)
+    if (this.paint) {
+      const a = this.paint
+      a.dusk.value += k * (+(this.current.light === 'dusk') - a.dusk.value)
+      a.wet.value += k * (+(this.current.weather === 'rain') - a.wet.value)
+      a.dark.value = this.night.value
+      a.breeze.value = 1 + a.wet.value * 1.45
+      a.tint.value.copy(this.surfaceTint)
+      a.sun.value.set(-0.5, 0.65 - 0.48 * a.dusk.value, -0.83).normalize()
+      this.sun.position.copy(this.sun.target.position).addScaledVector(a.sun.value, 69)
+    }
     this.sun.color.lerp(target.sun, k)
     this.ambient.color.lerp(target.ambient, k)
     this.sun.intensity += k * (target.sunlight - this.sun.intensity)
@@ -251,19 +346,34 @@ export class Atmosphere {
   tick(t: number, dt: number, pos: T.Vector3) {
     this.transition(ease(dt, 0.47))
     this.sky.position.copy(pos)
-    this.sun.position.copy(pos).add(new T.Vector3(-45, 42, 24))
-    this.sun.target.position.copy(pos)
+    const targetPos = this.sun.target.position.copy(pos)
+    if (this.paint) {
+      // Snap the center in light space so fixed edges stay on the same
+      // shadow texels during a walk, even with a moving camera.
+      const light = this.paint.sun.value
+      this.right.set(light.z, 0, -light.x).normalize()
+      this.up.crossVectors(light, this.right)
+      const texel = 76 / this.sun.shadow.mapSize.x
+      for (const axis of [this.right, this.up]) {
+        const coordinate = axis.dot(pos)
+        targetPos.addScaledVector(axis, Math.round(coordinate / texel) * texel - coordinate)
+      }
+      this.sun.position.copy(targetPos).addScaledVector(light, 69)
+    } else this.sun.position.set(pos.x - 45, pos.y + 42, pos.z + 24)
     const target = this.current.flood ? 3.7 : 0
     this.waterLevel += (target - this.waterLevel) * ease(dt, 1.55)
     this.water.position.set(pos.x, this.waterLevel, Math.round(pos.z / 24) * 24)
-    this.birds.position.copy(pos)
-    this.birds.children.forEach((o, i) => {
-      const a = t * 0.18 + i * 0.027,
-        rad = 25 + 5 * S(i * 12)
-      o.position.set(rad * cos(a), 10 + 3 * S(i * 32 + t * 0.5), rad * S(a))
-      o.rotation.y = -a
-      o.scale.y = S(t * 6 + i) * 1.35
-    })
+    if (this.paint) this.birds.visible = false
+    if (this.birds.visible) {
+      this.birds.position.copy(pos)
+      this.birds.children.forEach((o, i) => {
+        const a = t * 0.18 + i * 0.027,
+          rad = 25 + 5 * S(i * 12)
+        o.position.set(rad * cos(a), 10 + 3 * S(i * 32 + t * 0.5), rad * S(a))
+        o.rotation.y = -a
+        o.scale.y = S(t * 6 + i) * 1.35
+      })
+    }
     if (!this.rain.visible) return
     const snow = this.current.weather === 'snow',
       m = new T.Matrix4().makeScale(snow ? 1.7 : 0.58, snow ? 0.053 : 0.78, snow ? 1.7 : 0.58)

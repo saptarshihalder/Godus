@@ -30,7 +30,7 @@ export type Edit = z.infer<typeof operation>
 export type Pose = { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean }
 export type EventLog = { at: number; prompt: string; op: Edit; where: Pose }
 export type World = {
-  version: 1 | 2
+  version: 1 | 2 | 3
   id: string
   seed: number
   prompt: string
@@ -92,7 +92,7 @@ export function random(seed: number) {
 export function makeWorld(prompt: string, design: Design, ai = false): World {
   const now = Date.now()
   return {
-    version: 2,
+    version: 3,
     id: crypto.randomUUID(),
     seed: hash(prompt),
     prompt,

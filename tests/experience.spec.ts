@@ -62,6 +62,7 @@ test('touch layout and gallery', async ({ page }) => {
 
 test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', async ({ page }) => {
   const world = makeWorld('saved scan', featured[0].design, true)
+  world.version = 2 // A saved, pre-illustration scan must keep its original supporting geometry.
   // The camera looks down at a solid plank. Only surface-backed samples
   // should survive, even if many cameras agree on the same bad position.
   const y = elevation(world, 0, 7.5) + 0.043

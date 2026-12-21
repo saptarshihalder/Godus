@@ -1,3 +1,6 @@
+import { FrameBudget } from './quality'
+import { Life } from './life'
+import { islands } from './islands'
 import * as T from 'three/webgpu'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { type World, type Edit, type Pose, stateOf, random } from '../model'
@@ -10,6 +13,10 @@ import { canopy } from './canopy'
 import { Sculptures } from './sculpture'
 import { bottomOffset, fracture } from './fracture'
 import { ease } from './surface'
+import { dressTile, type Meadow } from './grove'
+import { TerrainStream, tileId } from './stream'
+import { composite } from './paint'
+import { type Tile, path } from './field'
 import { save } from '../storage'
 
 const rapier = RAPIER.init()
@@ -39,7 +46,12 @@ export class Game {
   events = new AbortController()
   time = 0
   fps = 0
-  private slowFrames = 0
+  private life?: Life
+  private tiles?: TerrainStream
+  private grass = new Map<T.Group, Meadow>()
+  dynamic = new Set<T.Object3D>()
+  private compact = matchMedia('(pointer:coarse)').matches
+  private budget!: FrameBudget
   private software = false
   scale = 1
   gpu = false
@@ -60,7 +72,14 @@ export class Game {
   ) {
     this.pose = world.pose
       ? { ...world.pose }
-      : { x: 0, y: height(world, 0, 8) + 1.85, z: 8, yaw: -0.06, pitch: 0.17, fly: false }
+      : {
+          x: 0,
+          y: height(world, 0, 8) + 1.85,
+          z: 8,
+          yaw: -0.06,
+          pitch: world.version === 3 ? 0.12 : 0.17,
+          fly: false,
+        }
   }
   async init() {
     const { scene, world: w } = this
@@ -79,14 +98,19 @@ export class Game {
     this.gpu = !!(this.renderer.backend as unknown as { isWebGPUBackend: boolean }).isWebGPUBackend
     const adapter = (this.renderer.backend as unknown as { device?: GPUDevice }).device?.adapterInfo
     this.software = !!adapter?.isFallbackAdapter
-    if (this.software) this.scale = 0.74
+    this.budget = new FrameBudget(this.compact, this.software)
+    this.scale = this.budget.scale
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     this.sky = new Atmosphere(w, scene)
-    this.main = structure(w.design.landmark, w.design, 1, true)
+    this.main = structure(w.design.landmark, w.design, 1, true, w.version === 3)
+    this.sky.paint?.style(this.main)
+    this.main.traverse((part) => {
+      if (part.userData.paint === 'leaves') this.dynamic.add(part)
+    })
     this.main.position.set(0, height(w, 0, -28), -28)
-    this.sculptures = new Sculptures(w)
+    this.sculptures = new Sculptures(w, this.sky.paint)
     this.sculptures.tint.value.copy(this.sky.surfaceTint)
     if (this.software) {
       this.sky.sun.shadow.mapSize.set(512, 512)
@@ -97,64 +121,75 @@ export class Game {
     this.main.visible = !stateOf(w).broken
     this.sky.waterLevel = stateOf(w).flood ? 3.7 : 0
     for (const e of w.events) if (e.op.spawn) this.spawn(e.op.spawn, e.where)
-    const decor = new Batch(),
-      r = random(w.seed)
-    if (w.design.biome === 'rift' || w.design.biome === 'isles') {
-      for (let i = 0; i < 14; i++) {
-        const a = i * 2.4,
-          x = cos(a) * (38 + r() * 65),
-          z = sin(a) * (40 + r() * 63),
-          h = 20 + r() * 28,
-          k = 2 + 6 * r()
-        decor.add('cone', '#564944', x, h, z, k, k * 1.62, k, 0, PI)
-        if (i % 3 === 1) {
-          const m = new T.MeshBasicNodeMaterial({
-            transparent: true,
-            side: T.DoubleSide,
-            depthWrite: false,
-          })
-          const fall = texture(
-            this.sky.noise,
-            vec2(uv().x.mul(0.32), uv().y.mul(0.24).add(time.mul(0.32)).fract()),
-          ).r
-          m.colorNode = mix(vec3(0.32, 0.64, 0.72), vec3(1, 1, 1), fall)
-          m.opacityNode = smoothstep(0.02, 0.46, uv().y)
-            .mul(smoothstep(0.46, 0.19, uv().x.sub(0.5).abs()))
-            .mul(fall.add(0.32))
-          const waterfall = new T.Mesh(new T.PlaneGeometry(k * 0.95, h + k * 0.82), m)
-          waterfall.position.set(x, h * 0.5 + k * 0.39, z + k * 1.1)
-          this.scene.add(waterfall)
+    if (w.version !== 3) {
+      const decor = new Batch(),
+        r = random(w.seed)
+      if (w.design.biome === 'rift' || w.design.biome === 'isles') {
+        for (let i = 0; i < 14; i++) {
+          const a = i * 2.4,
+            x = cos(a) * (38 + r() * 65),
+            z = sin(a) * (40 + r() * 63),
+            h = 20 + r() * 28,
+            k = 2 + 6 * r()
+          decor.add('cone', '#564944', x, h, z, k, k * 1.62, k, 0, PI)
+          if (i % 3 === 1) {
+            const m = new T.MeshBasicNodeMaterial({
+              transparent: true,
+              side: T.DoubleSide,
+              depthWrite: false,
+            })
+            const fall = texture(
+              this.sky.noise,
+              vec2(uv().x.mul(0.32), uv().y.mul(0.24).add(time.mul(0.32)).fract()),
+            ).r
+            m.colorNode = mix(vec3(0.32, 0.64, 0.72), vec3(1, 1, 1), fall)
+            m.opacityNode = smoothstep(0.02, 0.46, uv().y)
+              .mul(smoothstep(0.46, 0.19, uv().x.sub(0.5).abs()))
+              .mul(fall.add(0.32))
+            const waterfall = new T.Mesh(new T.PlaneGeometry(k * 0.95, h + k * 0.82), m)
+            waterfall.position.set(x, h * 0.5 + k * 0.39, z + k * 1.1)
+            this.scene.add(waterfall)
+          }
+          decor.add('stone', '#668049', x, h + k * 0.68, z, k * 1.29, k * 0.42, k * 1.29)
+          for (let j = 0; j < 5; j++)
+            decor.add(
+              'cone',
+              '#2b4931',
+              x + k * (r() - 0.5),
+              h + k * 1.28,
+              z + k * (r() - 0.5),
+              0.7,
+              2 + 4 * r(),
+              0.7,
+            )
         }
-        decor.add('stone', '#668049', x, h + k * 0.68, z, k * 1.29, k * 0.42, k * 1.29)
-        for (let j = 0; j < 5; j++)
-          decor.add(
-            'cone',
-            '#2b4931',
-            x + k * (r() - 0.5),
-            h + k * 1.28,
-            z + k * (r() - 0.5),
-            0.7,
-            2 + 4 * r(),
-            0.7,
-          )
       }
+      if (w.design.biome === 'bloom')
+        for (let i = 0; i < 120; i++) {
+          const z = 12 - r() * 75,
+            x = 3 + r() * 21
+          decor.add('box', '#ffb447', x, 0.15, z, 0.29, 0.45, 0.29)
+        }
+      scene.add(decor.build())
+    } else {
+      this.life = new Life(w, this.sky.paint!)
+      scene.add(this.life.root)
+      this.dynamic.add(this.life.root)
+      scene.add(islands(w, this.sky.paint!, this.dynamic))
+      this.tiles = new TerrainStream(w, this.pose)
+      await this.tiles.prime(this.pose, this.putTile)
+      if (this.isDisposed) return
     }
-    if (w.design.biome === 'bloom')
-      for (let i = 0; i < 120; i++) {
-        const z = 12 - r() * 75,
-          x = 3 + r() * 21
-        decor.add('box', '#ffb447', x, 0.15, z, 0.29, 0.45, 0.29)
-      }
-    scene.add(decor.build())
     this.bind()
     this.resize()
     this.ui.fly(this.pose.fly)
     this.move(0)
-    this.stream(5)
+    if (!this.tiles) this.stream(5)
     // Work in display space only after the splats and opaque surfaces
     // agree on depth. Keep this filter out of the packed RGB-D guide.
     this.viewPass = pass(scene, this.camera)
-    this.display = rtt(renderOutput(this.viewPass, T.NoToneMapping, T.SRGBColorSpace), null, null, {
+    const view = this.sky.paint ? composite(this.viewPass, this.sky.paint) : this.viewPass
+    this.display = rtt(renderOutput(view, T.NoToneMapping, T.SRGBColorSpace), null, null, {
       type: T.UnsignedByteType,
       depthBuffer: false,
     })
@@ -165,6 +200,36 @@ export class Game {
     this.dreamer = new Dreamer(this)
     this.last = performance.now()
     this.frame = requestAnimationFrame(this.loop)
+  }
+  private putTile = (tile: Tile) => {
+    const id = tileId(tile.i, tile.j)
+    const next = dressTile(this.world, tile, this.sky.paint!)
+    this.dropTile(id)
+    next.root.traverse((part) => {
+      if (part.userData.transient || part.userData.paint === 'leaves') this.dynamic.add(part)
+    })
+    if (next.cover) this.grass.set(next.root, next.cover)
+    this.attachCanopy(next)
+    this.scene.add(next.root)
+    this.chunks.set(id, next)
+  }
+  private dropTile = (id: string) => {
+    const prev = this.chunks.get(id)
+    if (!prev) return
+    prev.root.traverse((part) => this.dynamic.delete(part))
+    this.grass.delete(prev.root)
+    this.retire(prev.root)
+    this.chunks.delete(id)
+  }
+  private attachCanopy(next: ReturnType<typeof chunk>) {
+    if (next.canopies.length) {
+      const layer = canopy(next, this.world.design, this.world.version === 3)
+      layer.tint.value.copy(this.sky.surfaceTint)
+      layer.fade.value = 0
+      this.gaussianDecor.add(layer.mesh)
+      this.crowns.set(next.root, layer)
+      next.root.add(layer.mesh)
+    }
   }
   private retire(root: T.Group) {
     const layer = this.crowns.get(root)
@@ -204,14 +269,7 @@ export class Game {
         prev = this.chunks.get(id)
       if (prev) this.retire(prev.root)
       const next = chunk(this.world, i, j, n)
-      if (next.canopies.length) {
-        const layer = canopy(next, this.world.design)
-        layer.tint.value.copy(this.sky.surfaceTint)
-        layer.fade.value = 0
-        this.gaussianDecor.add(layer.mesh)
-        this.crowns.set(next.root, layer)
-        next.root.add(layer.mesh)
-      }
+      this.attachCanopy(next)
       this.chunks.set(id, next)
       this.scene.add(next.root)
     }
@@ -221,7 +279,10 @@ export class Game {
       height = innerHeight
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
-    this.renderer.setPixelRatio(min(devicePixelRatio, Math.max(0.6, 1600 / width)) * this.scale)
+    this.renderer.setPixelRatio(
+      min(devicePixelRatio, Math.sqrt((this.compact ? 921600 : 2073600) / (width * height))) *
+        this.scale,
+    )
     this.renderer.setSize(width, height)
   }
   bind() {
@@ -374,7 +435,12 @@ export class Game {
     }
     p.x = x
     p.z = z
-    const ground = max(height(this.world, x, z) + 1.78, this.sky.waterLevel + 1.35)
+    const bridge = this.world.version === 3 && Math.abs(x - path(z, this.world)) < 1.6
+    const ground = max(
+      bridge ? 2.3 : -Infinity,
+      height(this.world, x, z) + 1.78,
+      this.sky.waterLevel + 1.35,
+    )
     if (p.fly)
       p.y = T.MathUtils.clamp(
         p.y +
@@ -399,7 +465,13 @@ export class Game {
       kind,
       this.world.design,
       kind === 'rock' || kind === 'orb' || kind === 'lantern' ? 1 : 0.38,
+      false,
+      this.world.version === 3,
     )
+    this.sky.paint?.style(item)
+    item.traverse((part) => {
+      if (part.userData.paint === 'leaves') this.dynamic.add(part)
+    })
     item.position.set(x, height(this.world, x, z), z)
     item.rotation.y = p.yaw
     if (kind === 'lantern' || kind === 'orb') item.position.y = max(this.sky.waterLevel + 1, p.y)
@@ -521,11 +593,19 @@ export class Game {
       dt = max(0, min(0.085, elapsed / 1000))
     this.last = now
     this.time += dt
-    this.stream()
+    if (this.tiles) this.tiles.tick(this.pose, dt, this.chunks, this.putTile, this.dropTile)
+    else this.stream()
+    for (const { age, mesh, count } of this.grass.values()) {
+      age.value += (1 - age.value) * ease(dt, 0.24)
+      const p = mesh.geometry.boundingSphere!.center
+      const d = Math.hypot(this.pose.x - p.x, this.pose.z - p.z)
+      mesh.visible = d < 86
+      mesh.geometry.instanceCount = Math.ceil(count * (this.sky.paint!.tier.value * 0.66 + 0.34))
+    }
     this.sky.tick(this.time, dt, this.camera.position)
+    this.life?.tick(this.time, dt, this.camera.position, this.sky.waterLevel)
     this.sculptures.tint.value.copy(this.sky.surfaceTint)
-    if (this.fps > 0 && this.fps < 22) this.sculptures.shadows.value = 0
-    if (!this.software && this.fps > 34) this.sculptures.shadows.value = 1
+
     this.move(dt)
     if (this.bodies.length) {
       const g = this.sky.current.gravity
@@ -563,28 +643,28 @@ export class Game {
     // Resizing a WebGL canvas clears its drawing buffer. Finish all size
     // decisions before rendering, otherwise a blank frame can be presented.
     const oldScale = this.scale
-    // Catch sustained stalls in a few frames. A single cold shader compile
-    // or tab wake should not knock down quality for the next 30 frames.
-    if (elapsed > 62 && elapsed < 5000) this.slowFrames++
-    else this.slowFrames = 0
-    if (this.slowFrames >= 5) {
-      this.slowFrames = 0
-      this.sculptures.shadows.value = 0
-      if (this.scale > 0.56) {
-        this.scale = max(0.55, this.scale - 0.15)
-      }
-    }
+    const budget = this.budget
+    budget.sample(elapsed)
+    this.scale = budget.scale
+    if (this.sky.paint) this.sky.paint.tier.value = budget.tier
+    this.sculptures.shadows.value = +budget.rayShadows
+    this.sky.sun.shadow.mapSize.setScalar(budget.shadowSize)
+    this.sky.rain.count = Math.floor(this.sky.rain.instanceMatrix.count * (0.35 + 0.65 * budget.tier))
     this.frameTimes.push(elapsed)
     if (this.frameTimes.length >= 30) {
       const times = this.frameTimes.sort((a, b) => a - b)
       this.fps = 30000 / times.reduce((a, b) => a + b, 0)
-      if (this.fps < 22) this.scale = max(0.55, this.scale - 0.1)
-      if (this.fps > 42) this.scale = min(1, this.scale + 0.05)
       if (this.stats) {
         const el = this.renderer.domElement
         document.getElementById('stats')!.textContent = [
           (this.gpu ? 'WebGPU' : 'WebGL 2') + ' · ' + el.width + ' × ' + el.height,
           this.fps.toFixed(1) + ' fps · p95 ' + times[28].toFixed(1) + ' ms',
+          budget.target +
+            ' fps target · ' +
+            budget.shadowSize +
+            ' shadow · ' +
+            this.renderer.info.memory.geometries +
+            ' geometries',
           this.chunks.size + ' chunks · ' + this.world.events.length + ' edits',
           'SDF rays · ' + (this.sculptures.shadows.value ? 'soft shadows' : 'primary hits'),
           this.dreamer?.summary() ?? '',
@@ -607,10 +687,14 @@ export class Game {
     this.isDisposed = true
     cancelAnimationFrame(this.frame)
     this.events.abort()
+    this.tiles?.stop()
+    this.grass.clear()
+    this.dynamic.clear()
     this.dreamer?.stop()
     if (this.physics) {
       this.physics.free()
       this.sky.noise.dispose()
+      this.sky.paint?.dispose()
       this.gaussianDecor.clear()
       this.crowns.clear()
       this.pipeline?.dispose()

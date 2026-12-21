@@ -11,6 +11,7 @@ import type { Game } from './runtime'
 import type { Edit } from '../model'
 import {
   capacity,
+  appearance,
   workingSet,
   header,
   cloudSlots,
@@ -44,6 +45,7 @@ async function guide(game: Game, a: Anchor) {
     sky.water,
     ...game.bodies.map((o) => o.obj),
     ...game.gaussianDecor,
+    ...game.dynamic,
     game.dreamer!.layer.root,
   ]
   const prev = hidden.map((o) => o.visible)
@@ -180,17 +182,26 @@ export class Dreamer {
     )
   }
   invalidate(op: Edit) {
-    if (op.broken === undefined && !op.spawn) return
+    const changed = this.game.world.version === 3 && (op.light || op.weather || op.flood !== undefined)
+    if (!changed && op.broken === undefined && !op.spawn) return
     this.cancel()
     // Never leave copies of removed geometry in a crossfade. Cold views
     // replay the same edit log before being paged in.
+    if (changed) {
+      // Keep pages on disk for the return trip. Don't spend another GPU
+      // request just because the player changed the time of day.
+      this.patches = this.patches.filter(this.compatible)
+      this.next = Math.max(this.next, this.game.time + 2.5)
+      this.tickAt = 0
+    }
     for (const p of this.patches) replayEdits(p, this.game.world.events)
     this.layer.build(this.patches, true)
   }
+  private compatible = (p: Page) => p.appearance === appearance(this.game.world, this.game.sky.current)
   private select() {
     return workingSet(
       this.game.pose,
-      this.pages,
+      this.pages.filter(this.compatible),
       new Set(this.patches.map((p) => p.id)),
       this.limit,
       this.vx,
@@ -340,6 +351,7 @@ export class Dreamer {
     const patch = (r: Lift, image: string, source: Patch['source']): Patch => ({
       id: view.id,
       world: w.id,
+      appearance: appearance(w, game.sky.current),
       view,
       points: r.points,
       axes: r.axes,
