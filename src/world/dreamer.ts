@@ -183,7 +183,7 @@ export class Dreamer {
   }
   invalidate(op: Edit) {
     const changed = this.game.world.version === 3 && (op.light || op.weather || op.flood !== undefined)
-    if (!changed && op.broken === undefined && !op.spawn) return
+    if (!changed && op.broken === undefined && !op.spawn && !op.asset) return
     this.cancel()
     // Never leave copies of removed geometry in a crossfade. Cold views
     // replay the same edit log before being paged in.

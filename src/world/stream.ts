@@ -60,7 +60,7 @@ export class TerrainStream {
   }
   private async generate({ i, j, near }: TileJob | ReturnType<typeof schedule>[number]) {
     const job = {
-      world: { seed: this.w.seed, design: this.w.design, prompt: this.w.prompt },
+      world: { seed: this.w.seed, design: this.w.design, prompt: this.w.prompt, atlas:this.w.atlas },
       i,
       j,
       near,

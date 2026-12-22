@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { z } from 'zod'
-import { layout, operation, hash } from '../src/model'
+import { layout, plannedLayout, operation, hash } from '../src/model'
 import { charge } from './quota'
 
 interface Env {
@@ -120,9 +120,9 @@ async function run(ai: Ai, kind: string, input: unknown) {
   }
   const { prompt, design } = z.object({ prompt: text, design: layout.optional() }).parse(input)
   const plan = kind === 'world',
-    schema = plan ? layout : operation
+    schema = plan ? plannedLayout : operation
   const instruction = plan
-    ? 'Design a navigable world with one central landmark. Honor explicit weather, lighting, terrain and architectural requests. Choose a short atmospheric name, a terrain biome and complementary secondary motifs. Set relief and foliage to suit the environment. Use a contrasting hex accent for enamel, cloth and lamps.'
+    ? 'Design a navigable world with one central landmark. Honor explicit weather, lighting, terrain and architectural requests. Choose a short atmospheric name, a terrain biome and complementary secondary motifs. Set relief and foliage to suit the environment. Use a contrasting hex accent for enamel, cloth and lamps. Return cues as a list of up to six short English nouns or phrases in order: the requested structure, its companions, the geographic landscape and the regional setting. Translate unfamiliar local terms. Use the closest physical description you can infer. The landmark enum is only a fallback and must not constrain cues.'
     : 'Translate the command into one or more supported changes. Use broken true to shatter the landmark, false to rebuild. Only include changed fields.'
   const name = plan ? 'design_world' : 'edit_world'
   const res = (await ai.run('@cf/google/gemma-4-26b-a4b-it', {

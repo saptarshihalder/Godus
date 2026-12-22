@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Atlas } from './atlas/plan'
 export const biome = z.enum(['rift', 'bloom', 'ember', 'frost', 'isles'])
 export const light = z.enum(['day', 'dusk', 'night', 'eclipse'])
 export const weather = z.enum(['clear', 'rain', 'snow', 'mist'])
@@ -14,6 +15,11 @@ export const layout = z.object({
   accent: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   motifs: z.array(landmark).min(1).max(5),
 })
+// Optional concrete nouns let the cloud planner describe things outside
+// the original seven families. The browser resolves them through a closed catalogue.
+export const plannedLayout = layout.extend({
+  cues: z.array(z.string().min(1).max(64)).max(6).optional(),
+})
 export const operation = z
   .object({
     light: light.optional(),
@@ -26,11 +32,12 @@ export const operation = z
   .strict()
   .refine((o) => Object.keys(o).length > 0)
 export type Design = z.infer<typeof layout>
-export type Edit = z.infer<typeof operation>
+export type Edit = z.infer<typeof operation> & { asset?:string }
 export type Pose = { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean }
 export type EventLog = { at: number; prompt: string; op: Edit; where: Pose }
 export type World = {
   version: 1 | 2 | 3
+  atlas?: Atlas
   id: string
   seed: number
   prompt: string
@@ -219,7 +226,7 @@ export function stateOf(w: World) {
     broken: false,
   }
   for (const {
-    op: { spawn, ...edits },
+    op: { spawn, asset, ...edits },
   } of w.events)
     s = { ...s, ...edits }
   return s

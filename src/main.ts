@@ -1,4 +1,5 @@
 import './style.css'
+import { compose, assetForEdit } from './atlas/plan'
 import {
   createElement,
   Play,
@@ -148,7 +149,8 @@ async function enter(load: (signal: AbortSignal) => Promise<World>) {
     $('worldName').textContent = world.design.name
     $('status').textContent =
       (game.gpu ? 'WebGPU' : 'WebGL 2') + ' · ' + (world.ai ? 'Generating views' : 'Local world')
-    $('hint').hidden = false
+    $('hint').hidden = !!world.atlas
+    if(world.atlas) message(world.atlas.summary)
     clearTimeout(hintTimer)
     hintTimer = window.setTimeout(() => ($('hint').hidden = true), 7200)
     void game.persist()
@@ -198,6 +200,9 @@ $('perf').onclick = () => {
 }
 const ideas = [
   'Golden meadow with a tower at sunset',
+  'A railway tunnel in Chinsurah at dusk',
+  'A lighthouse and a fishing boat beside a fjord',
+  'A windmill above rice terraces',
   'A frozen observatory under a solar eclipse',
   'A tropical archipelago of stone bridges at sunset',
   'A Japanese forest of pink blossoms and lanterns at midnight',
@@ -237,7 +242,7 @@ $('composer').onsubmit = async (e) => {
           const done = AbortSignal.any([signal, local.signal, timeout])
           $('task').textContent = 'Verifying cloud generation…'
           const design = await plan(text, done)
-          return makeWorld(text, design, true)
+          return compose(makeWorld(text, design, true),design.cues)
         } catch {
           if (!signal.aborted) message('Playing locally · Scan for Gaussian detail')
         } finally {
@@ -247,7 +252,7 @@ $('composer').onsubmit = async (e) => {
           }
         }
       } else message('Local generation · Cloud AI is offline')
-      return makeWorld(text, offlineDesign(text))
+      return compose(makeWorld(text, offlineDesign(text)))
     })
     return
   }
@@ -258,6 +263,11 @@ $('composer').onsubmit = async (e) => {
   $('send').setAttribute('disabled', '')
   try {
     let op = parseEdit(text)
+    const asset=assetForEdit(text)
+    if(asset && op.broken===undefined && session.world.version===3) {
+      delete op.spawn
+      op.asset=asset
+    }
     if (!Object.keys(op).length && (await online)) {
       try {
         op = await direct(session.world, text, session.events.signal)
@@ -395,11 +405,15 @@ $('audio').onclick = async () => {
 // Two reproducible, playable views use the normal world and edit pipeline.
 // Links can only choose a local scene. They never submit prompts or start scans.
 const scene = new URL(location.href).searchParams.get('scene')
-if (scene === 'meadow' || scene === 'bazaar') {
+if (scene === 'meadow' || scene === 'bazaar' || scene === 'chinsurah') {
   const id = 'scene-' + scene
   void enter(async () => {
     const saved = (await list().catch(() => [])).find((w) => w.id === id)
     if (saved) return saved
+    if(scene==='chinsurah') {
+      const prompt='A tunnel in Chinsurah at dusk'
+      return {...compose(makeWorld(prompt,offlineDesign(prompt))),id}
+    }
     const text = 'Golden meadow with a tower at sunset'
     if (scene === 'meadow') return { ...makeWorld(text, offlineDesign(text)), id }
     const bazaar = makeWorld('Kala Bazaar', {

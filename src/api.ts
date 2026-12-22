@@ -1,4 +1,4 @@
-import { layout, operation, type World } from './model'
+import { plannedLayout, operation, type World } from './model'
 let site = '',
   ticket = ''
 let mode = 'local'
@@ -92,7 +92,7 @@ async function request(path: string, body: unknown, signal?: AbortSignal) {
 }
 export async function plan(prompt: string, signal: AbortSignal) {
   await verify(signal)
-  return layout.parse(await request('world', { prompt }, signal))
+  return plannedLayout.parse(await request('world', { prompt }, signal))
 }
 export async function direct(w: World, prompt: string, cancel: AbortSignal) {
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(12000)])

@@ -1,3 +1,4 @@
+import { street } from '../atlas/scene'
 import { shelter } from './life'
 import * as T from 'three/webgpu'
 import {
@@ -320,10 +321,11 @@ export function dressTile(w: World, tile: Tile, paint: Paint) {
       }
       b.add('petal', '#ffa323', x, y + len + 0.016, z, 0.03, 0.023, 0.03)
     }
-  if (tile.i % 3 === 0 && tile.j % 3 === 0) {
+  if(w.atlas && tile.i===0)street(w,b,tile.j,tile.seed,blockers)
+  if ((!w.atlas || (!w.atlas.place && w.atlas.terrain.trees>15)) && tile.i % 3 === 0 && tile.j % 3 === 0) {
     const x = tile.i * span - 13,
       z = tile.j * span - 13
-    shelter(b, x, 2.1, z, w.design)
+    shelter(b, x, w.atlas ? basin(w,x,z) : 2.1, z, w.design)
     blockers.push({ x: x - 1.4, z, r: 1.98 })
   }
   const grove = b.build(true)
@@ -354,7 +356,7 @@ export function dressTile(w: World, tile: Tile, paint: Paint) {
         }
     }
   if (planks.parts.size) root.add(paint.style(planks.build(true)))
-  if ((i || Math.abs(j) > 1) && tile.seed % 5 === 0) {
+  if (!w.atlas && (i || Math.abs(j) > 1) && tile.seed % 5 === 0) {
     const list = w.design.motifs
     const item = structure(list[tile.seed % list.length], w.design, 0.55, false, true)
     const x = i * 48 - 9,

@@ -210,10 +210,13 @@ export class Sculptures {
       mesh.position.set(x, y, z)
       this.root.add(mesh)
     }
+    // Do not add a planetarium shell or portal to a different subject.
+    if(world.atlas && !world.atlas.classic) return
     const base = height(world, 0, -28)
     if (world.design.landmark === 'ring')
       add('ring', new T.Vector3(10.1, 10.1, 0.28), 0, base + 14, -26.59)
     if (world.design.landmark === 'dome') add('dome', new T.Vector3(6.8, 6.8, 6.8), 0, base + 11, -28)
+    if(world.atlas)return
     if (paint)
       for (const x of [-7.5, 7.5]) {
         const foundation = height(world, x, -17)

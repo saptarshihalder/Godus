@@ -317,3 +317,29 @@ test('mist at dusk preserves dark beams and lit windows on the tower at phone si
   expect(tones.glow).toBeGreaterThan(15)
   expect(errors).toEqual([])
 })
+
+test('custom prompt creates and persists a tunnel and an extra structure on WebGPU',async({page})=>{
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.goto('/')
+  await page.locator('#prompt').fill('A tunnel in Chinsurah')
+  await page.locator('#send').click()
+  await expect(page.locator('#status')).toContainText('WebGPU')
+  await page.locator('#prompt').fill('Add a windmill')
+  await page.locator('#send').click()
+  await expect(page.locator('#prompt')).toHaveValue('')
+  await page.locator('#exit').click()
+  await expect(page.locator('#notice')).toContainText('Saved')
+  const w=await page.evaluate(()=>new Promise<any>((resolve,reject)=>{
+    const request=indexedDB.open('godus')
+    request.onsuccess=()=>{
+      const rows=request.result.transaction('worlds').objectStore('worlds').getAll()
+      rows.onsuccess=()=>resolve(rows.result[0])
+      rows.onerror=()=>reject(rows.error)
+    }
+  }))
+  expect(w.atlas.subjects).toEqual(['tunnel'])
+  expect(w.atlas.terrain.id).toBe('river town')
+  expect(w.events[0].op.asset).toBe('windmill')
+  expect(errors).toEqual([])
+})
