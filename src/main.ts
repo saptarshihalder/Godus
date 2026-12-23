@@ -1,3 +1,4 @@
+import { fromPlan } from './atlas/import'
 import './style.css'
 import { compose, assetForEdit } from './atlas/plan'
 import {
@@ -148,9 +149,9 @@ async function enter(load: (signal: AbortSignal) => Promise<World>) {
     screen(true)
     $('worldName').textContent = world.design.name
     $('status').textContent =
-      (game.gpu ? 'WebGPU' : 'WebGL 2') + ' · ' + (world.ai ? 'Generating views' : 'Local world')
+      (game.gpu ? 'WebGPU' : 'WebGL 2') + ' · ' + (world.ai ? 'Preparing scans' : 'Local world')
     $('hint').hidden = !!world.atlas
-    if(world.atlas) message(world.atlas.summary)
+    if (world.atlas) message(world.atlas.summary)
     clearTimeout(hintTimer)
     hintTimer = window.setTimeout(() => ($('hint').hidden = true), 7200)
     void game.persist()
@@ -240,9 +241,9 @@ $('composer').onsubmit = async (e) => {
           $('localNow').onclick = () => local.abort()
           const timeout = AbortSignal.timeout(14000)
           const done = AbortSignal.any([signal, local.signal, timeout])
-          $('task').textContent = 'Verifying cloud generation…'
+          $('task').textContent = 'Connecting to EKA-1…'
           const design = await plan(text, done)
-          return compose(makeWorld(text, design, true),design.cues)
+          return compose(makeWorld(text, design, true), design.cues)
         } catch {
           if (!signal.aborted) message('Playing locally · Scan for Gaussian detail')
         } finally {
@@ -251,7 +252,7 @@ $('composer').onsubmit = async (e) => {
             $('localNow').hidden = true
           }
         }
-      } else message('Local generation · Cloud AI is offline')
+      } else message('Local generation')
       return compose(makeWorld(text, offlineDesign(text)))
     })
     return
@@ -263,10 +264,10 @@ $('composer').onsubmit = async (e) => {
   $('send').setAttribute('disabled', '')
   try {
     let op = parseEdit(text)
-    const asset=assetForEdit(text)
-    if(asset && op.broken===undefined && session.world.version===3) {
+    const asset = assetForEdit(text)
+    if (asset && op.broken === undefined && session.world.version === 3) {
       delete op.spawn
-      op.asset=asset
+      op.asset = asset
     }
     if (!Object.keys(op).length && (await online)) {
       try {
@@ -316,12 +317,19 @@ panel.onclick = (e) => {
 $('help').onclick = async () => {
   modal('Exploring Godus')
   $('content').innerHTML =
-    '<p><b>Start a world</b><br>Choose a featured scene or describe a new one. Cover art previews each setting. The 3D landscape and splatted tree crowns grow as you explore.</p><p><b>Move</b><br>Drag to look or double click to capture the mouse. Use WASD to walk, Shift to sprint and F to fly. Space rises and Q descends. On touch screens use the joystick and arrows.</p><p><b>Interact</b><br>Press E to throw a stone, or use it near the main landmark to shatter it. Press Enter to type a change. Try “Flood the valley”, “बारिश करो” or “রাত হোক”.</p><p><b>Neural detail</b><br>Scan streams nearby Gaussian splats. It can generate up to eight cloud views and keep scanning locally as you explore. Overlapping cameras confirm details as you move. The pulse display counts the fused surfaces. First use downloads roughly 36 MB for local repair, plus up to 30 MB for generated-view depth. In local worlds the network repairs rendered views. Cloud worlds use generated views. Toggle again to hide the layer.</p><p><b>My worlds</b><br>Worlds autosave in this browser. Use the arrow to return to the gallery. The pulse icon shows performance.</p>'
+    '<p><b>Start a world</b><br>Choose a featured scene or describe a new one. Cover art previews each setting. The 3D landscape and splatted tree crowns grow as you explore.</p><p><b>Move</b><br>Drag to look or double click to capture the mouse. Use WASD to walk, Shift to sprint and F to fly. Space rises and Q descends. On touch screens use the joystick and arrows.</p><p><b>Interact</b><br>Press E to throw a stone, or use it near the main landmark to shatter it. Press Enter to type a change. Try “Flood the valley”, “बारिश करो” or “রাত হোক”.</p><p><b>Gaussian detail</b><br>Scan fits splats to visible surfaces in this browser. Overlapping cameras confirm details as you move. Pulse counts the fused surfaces. Toggle Scan again to hide the layer.</p><p><b>My worlds</b><br>Worlds autosave in this browser. Use the arrow to return to the gallery. The pulse icon shows performance.</p>'
   const p = document.createElement('p')
   p.textContent = (await online)
-    ? 'Cloud AI enabled. Creating a custom world sends your prompt and rendered reference views to Cloudflare.'
-    : 'Cloud AI offline. Custom worlds use seed-based terrain, preset structures and local language commands.'
-  $('content').append(p)
+    ? 'EKA-1 enabled. The Director receives custom prompts and edits that local commands cannot handle. Scans stay in this browser.'
+    : 'Local mode. Worlds use seed-based terrain, procedural architecture and local commands. The EKA-1 notebook can also create a playable world link.'
+  const link = document.createElement('a')
+  link.href =
+    'https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/EKA-1.ipynb'
+  link.textContent = 'Open EKA-1 in Colab'
+  link.rel = 'noopener noreferrer'
+  link.target = '_blank'
+  link.style.color = 'inherit'
+  $('content').append(p, link)
 }
 async function library() {
   const root = $('content')
@@ -402,17 +410,22 @@ $('audio').onclick = async () => {
   $('audio').setAttribute('aria-label', sound ? 'Mute sound' : 'Enable sound')
 }
 
-// Two reproducible, playable views use the normal world and edit pipeline.
+// Reproducible, playable views use the normal world and edit pipeline.
 // Links can only choose a local scene. They never submit prompts or start scans.
 const scene = new URL(location.href).searchParams.get('scene')
-if (scene === 'meadow' || scene === 'bazaar' || scene === 'chinsurah') {
+if (location.hash.startsWith('#plan=')) {
+  const imported = fromPlan(location.hash)
+  history.replaceState(history.state, '', location.pathname + location.search)
+  if (imported) void enter(async () => imported)
+  else message('Invalid world plan · Try creating a new world')
+} else if (scene === 'meadow' || scene === 'bazaar' || scene === 'chinsurah') {
   const id = 'scene-' + scene
   void enter(async () => {
     const saved = (await list().catch(() => [])).find((w) => w.id === id)
     if (saved) return saved
-    if(scene==='chinsurah') {
-      const prompt='A tunnel in Chinsurah at dusk'
-      return {...compose(makeWorld(prompt,offlineDesign(prompt))),id}
+    if (scene === 'chinsurah') {
+      const prompt = 'A tunnel in Chinsurah at dusk'
+      return { ...compose(makeWorld(prompt, offlineDesign(prompt))), id }
     }
     const text = 'Golden meadow with a tower at sunset'
     if (scene === 'meadow') return { ...makeWorld(text, offlineDesign(text)), id }

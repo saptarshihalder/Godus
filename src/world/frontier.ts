@@ -4,7 +4,7 @@ export type Patch = {
   id: string
   world: string
   view: Anchor
-  image: string
+  image?: string
   source?: 'cloud' | 'local' | 'guide'
   revision?: number
   appearance?: string

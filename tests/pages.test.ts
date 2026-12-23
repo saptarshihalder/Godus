@@ -1,10 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { offlineDesign, makeWorld, featured, type Pose } from '../src/model'
+import { offlineDesign, type Pose } from '../src/model'
 import { validSample } from '../src/world/atlas'
 import {
   capacity,
-  cloudSlots,
   workingSet,
   needsCapture,
   predictPose,
@@ -39,8 +38,7 @@ test('returning to a street pages in the original observations with a bounded wo
   assert.ok(workingSet(pose, all, new Set(), capacity(16, false)).length <= 4)
   assert.equal(predictPose(pose, 0, -60).z, -9)
 })
-test('the planner saves cloud calls when stationary and the budget survives eviction', () => {
-  const w = makeWorld('valley', featured[0].design, true)
+test('stationary views stop scanning after one stereo pair', () => {
   const pages: Page[] = []
   for (let t = 0; t < 10; t++) {
     if (!needsCapture(pose, pages)) break
@@ -52,10 +50,6 @@ test('the planner saves cloud calls when stationary and the budget survives evic
   }
   assert.equal(pages.length, 2)
   assert.equal(needsCapture({ ...pose, z: -40 }, pages), true)
-  assert.equal(cloudSlots(w, pages), 6)
-  w.cloudAttempts = 8
-  assert.equal(cloudSlots(w, []), 0)
-  assert.equal(cloudSlots(w, pages), 0)
 })
 test('cold pages replay structural edits and cannot restore removed sculptures', () => {
   const patch: Patch = {

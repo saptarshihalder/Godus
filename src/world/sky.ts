@@ -212,7 +212,7 @@ export class Atmosphere {
     const dome = new T.Mesh(new T.SphereGeometry(425, 54, 34), mat)
     dome.renderOrder = -10
     this.sky.add(dome)
-    if(!w.atlas || w.atlas.terrain.relief>65) this.sky.add(ridge(w,0),ridge(w,1))
+    if (!w.atlas || w.atlas.terrain.relief > 65) this.sky.add(ridge(w, 0), ridge(w, 1))
     if (this.paint)
       for (const mesh of this.sky.children) {
         if (!(mesh instanceof T.Mesh) || !mesh.userData.ridge) continue
@@ -364,8 +364,9 @@ export class Atmosphere {
     this.rain.visible = s.weather === 'rain' || s.weather === 'snow'
     this.rain.material.opacity = s.weather === 'snow' ? 1 : 0.5
     this.rain.material.color.set(s.weather === 'snow' ? 'white' : '#c2deff')
-    this.water.visible = (this.w.atlas ? this.w.atlas.terrain.width>0 : this.w.design.biome !== 'ember') || s.flood
-    if(this.w.atlas?.terrain.id==='frozen lake')this.waterTint.value.set('#99cde1')
+    this.water.visible =
+      (this.w.atlas ? this.w.atlas.terrain.width > 0 : this.w.design.biome !== 'ember') || s.flood
+    if (this.w.atlas?.terrain.id === 'frozen lake') this.waterTint.value.set('#99cde1')
     this.birds.visible =
       this.w.design.biome !== 'ember' || this.w.events.some((e) => e.op.spawn === 'flock')
   }

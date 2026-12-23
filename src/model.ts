@@ -1,3 +1,4 @@
+import { structures } from './atlas/catalog'
 import { z } from 'zod'
 import type { Atlas } from './atlas/plan'
 export const biome = z.enum(['rift', 'bloom', 'ember', 'frost', 'isles'])
@@ -27,12 +28,13 @@ export const operation = z
     gravity: z.enum(['reverse', 'normal', 'low']).optional(),
     flood: z.boolean().optional(),
     broken: z.boolean().optional(),
+    asset: z.enum([...structures.keys()]).optional(),
     spawn: z.enum([...landmark.options, 'orb', 'flock', 'rock', 'lantern']).optional(),
   })
   .strict()
   .refine((o) => Object.keys(o).length > 0)
 export type Design = z.infer<typeof layout>
-export type Edit = z.infer<typeof operation> & { asset?:string }
+export type Edit = z.infer<typeof operation>
 export type Pose = { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean }
 export type EventLog = { at: number; prompt: string; op: Edit; where: Pose }
 export type World = {
@@ -47,7 +49,6 @@ export type World = {
   pose?: Pose
   events: EventLog[]
   ai: boolean
-  cloudAttempts?: number
 }
 export const featured = [
   {

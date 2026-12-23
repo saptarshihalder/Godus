@@ -78,7 +78,7 @@ async function challenge(signal: AbortSignal) {
   }
 }
 async function request(path: string, body: unknown, signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(path === 'generate' ? 60000 : 17000)
+  const timeout = AbortSignal.timeout(17000)
   const res = await fetch('/api/' + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ticket },
@@ -98,28 +98,4 @@ export async function direct(w: World, prompt: string, cancel: AbortSignal) {
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(12000)])
   await verify(signal)
   return operation.parse(await request('event', { prompt, design: w.design }, signal))
-}
-export async function draw(
-  w: World,
-  id: string,
-  guide: string,
-  reference: string | undefined,
-  signal: AbortSignal,
-) {
-  await verify(AbortSignal.any([signal, AbortSignal.timeout(14000)]))
-  return (
-    await request(
-      'generate',
-      {
-        prompt: w.prompt,
-        style: w.version === 3 ? 'illustrated' : undefined,
-        seed: w.seed,
-        design: w.design,
-        id,
-        guide,
-        reference,
-      },
-      signal,
-    )
-  ).image as string
 }

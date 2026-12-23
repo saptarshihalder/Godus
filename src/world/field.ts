@@ -35,7 +35,8 @@ export function noise(x: number, y: number, s: number) {
 export function path(z: number, w: Region) {
   if (w.atlas && (w.atlas.place || Math.abs(z + 28) < 19)) return 0
   // Keep a level spot for arrival and bring the path back to the landmark.
-  const bend = 2.8 * sin((z + 28) * 0.151) * ramp(5, -6, z) +
+  const bend =
+    2.8 * sin((z + 28) * 0.151) * ramp(5, -6, z) +
     ramp(34, 86, abs(z)) * 9 * sin(z * 0.043 + (w.seed % 4096) * 0.001534)
   return w.atlas ? bend * ramp(19, 35, abs(z + 28)) : bend
 }
@@ -51,33 +52,38 @@ export function basin(w: Region, x: number, z: number) {
   // The same analytic surface drives mesh generation, feet and physics.
   if (w.atlas) {
     const t = w.atlas.terrain
-    const seed = w.seed, dx = abs(x - path(z, w))
-    const a = noise(x / 43, z / 48, seed), b = noise(x / 13, z / 17, seed + 7)
+    const seed = w.seed,
+      dx = abs(x - path(z, w))
+    const a = noise(x / 43, z / 48, seed),
+      b = noise(x / 13, z / 17, seed + 7)
     const rough = noise(x / 4, z / 4, seed + 12)
-    let rise = 11 * a * a + 2 * b + rough * .45
-    if (t.form === 'rock') rise = 3.6 * floor(rise / 2) + 6 * b + 7 * abs(a-.5)
+    let rise = 11 * a * a + 2 * b + rough * 0.45
+    if (t.form === 'rock') rise = 3.6 * floor(rise / 2) + 6 * b + 7 * abs(a - 0.5)
     if (t.form === 'terrace') {
-      const step = rise * .8
-      rise = (floor(step) + ramp(.72, .95, step - floor(step))) * 1.4
+      const step = rise * 0.8
+      rise = (floor(step) + ramp(0.72, 0.95, step - floor(step))) * 1.4
     }
-    if (t.form === 'dunes') rise = (.5+.5*sin(x*.29+z*.13+b*4))**2 * (3+5*a) + 2*a
-    if (t.form === 'town') rise = floor(a*4) * .5
-    if (t.form === 'river') rise *= .55 + .45 * b
+    if (t.form === 'dunes')
+      rise = (0.5 + 0.5 * sin(x * 0.29 + z * 0.13 + b * 4)) ** 2 * (3 + 5 * a) + 2 * a
+    if (t.form === 'town') rise = floor(a * 4) * 0.5
+    if (t.form === 'river') rise *= 0.55 + 0.45 * b
     const level = 1.55
-    let ground = level + (rise * t.relief/100 + (rough-.5)*.24)*ramp(3,39,dx)
-    const center = t.dist + (t.form==='town'?0:sin(z*.076)*3.3+sin(z*.032)*5.2)
-    if(t.width) {
-      let bank = abs(x-center) - t.width
-      if(t.id==='island') bank = min(bank, 23-hypot(x,z+22)+12*b)
-      if(t.id==='lake'||t.id==='oasis'||t.id==='frozen lake') bank = hypot(x-center,(z+24)*.5)-t.width
-      if(t.id==='delta'||t.id==='swamp'||t.id==='marsh') bank=min(bank,abs(x+center+sin(z*.12)*9)-5)
-      ground += (-2-ground) * (1-ramp(-2,2,bank)) * ramp(2,6,dx)
+    let ground = level + ((rise * t.relief) / 100 + (rough - 0.5) * 0.24) * ramp(3, 39, dx)
+    const center = t.dist + (t.form === 'town' ? 0 : sin(z * 0.076) * 3.3 + sin(z * 0.032) * 5.2)
+    if (t.width) {
+      let bank = abs(x - center) - t.width
+      if (t.id === 'island') bank = min(bank, 23 - hypot(x, z + 22) + 12 * b)
+      if (t.id === 'lake' || t.id === 'oasis' || t.id === 'frozen lake')
+        bank = hypot(x - center, (z + 24) * 0.5) - t.width
+      if (t.id === 'delta' || t.id === 'swamp' || t.id === 'marsh')
+        bank = min(bank, abs(x + center + sin(z * 0.12) * 9) - 5)
+      ground += (-2 - ground) * (1 - ramp(-2, 2, bank)) * ramp(2, 6, dx)
     }
-    const plaza = 1-ramp(11,15,abs(x))
-    const zone = 1-ramp(16,21,abs(z+28))
-    const pad = w.atlas.subjects.length || w.atlas.classic ? plaza*zone : 0
-    const road = t.form==='town'?1-ramp(8,11,dx):0
-    return ground + (level-ground)*max(road,pad)
+    const plaza = 1 - ramp(11, 15, abs(x))
+    const zone = 1 - ramp(16, 21, abs(z + 28))
+    const pad = w.atlas.subjects.length || w.atlas.classic ? plaza * zone : 0
+    const road = t.form === 'town' ? 1 - ramp(8, 11, dx) : 0
+    return ground + (level - ground) * max(road, pad)
   }
   const s = w.seed,
     b = w.design.biome
@@ -116,12 +122,16 @@ export function field(w: Region, x: number, z: number) {
   const exposure = sat(0.35 + lee * 0.45 + y * 0.018)
   const pocket = sat((basin(w, x + 2, z + 2) + basin(w, x - 2, z - 2) - 2 * y) * 0.34)
   const city = w.atlas?.terrain.form === 'town'
-  const trail = city ? 1-ramp(3.4,4,abs(x-path(z,w))) :
-    1 - ramp(0.76, 1.48, abs(x - path(z, w)) + noise(x * 0.57, z * 0.57, w.seed) * 0.53)
+  const trail = city
+    ? 1 - ramp(3.4, 4, abs(x - path(z, w)))
+    : 1 - ramp(0.76, 1.48, abs(x - path(z, w)) + noise(x * 0.57, z * 0.57, w.seed) * 0.53)
   const camp = w.atlas ? 0 : 1 - ramp(3.6, 6.5, campDistance(x, z))
   const density =
-    (w.atlas ? (city ? .06 : min(1, w.atlas.terrain.trees*.048)) : 1) *
-    (1 - max(trail, camp)) * ramp(0.12, 0.7, y) * (1 - ramp(0.34, 1.08, slope)) * (0.54 + moisture * 0.5)
+    (w.atlas ? (city ? 0.06 : min(1, w.atlas.terrain.trees * 0.048)) : 1) *
+    (1 - max(trail, camp)) *
+    ramp(0.12, 0.7, y) *
+    (1 - ramp(0.34, 1.08, slope)) *
+    (0.54 + moisture * 0.5)
   return { y, dx, dz, moisture, exposure, pocket, slope, trail: max(trail, camp), density }
 }
 // Meadow shade, sun, dry tips, exposed rock, path, distant cliffs, leaves.
@@ -152,12 +162,12 @@ export function makeTile({ world: w, i, j, near }: TileJob) {
     r = random(seed)
   const b = w.design.biome,
     p = hues[b].map(rgb)
-  if(w.atlas) {
-    const t=w.atlas.terrain
-    p[1]=rgb(t.tint)
-    p[0]=mixRGB(p[1],p[3],.55)
-    if(t.form==='town')p[4]=rgb(0x756e68)
-    if(t.trees===0)p[2]=p[1]
+  if (w.atlas) {
+    const t = w.atlas.terrain
+    p[1] = rgb(t.tint)
+    p[0] = mixRGB(p[1], p[3], 0.55)
+    if (t.form === 'town') p[4] = rgb(0x756e68)
+    if (t.trees === 0) p[2] = p[1]
   }
   const warm = season(w) !== 'normal'
   if (warm) {
@@ -224,7 +234,7 @@ export function makeTile({ world: w, i, j, near }: TileJob) {
       dist = abs(x - path(z, w))
     if (
       h < 0.52 ||
-      (w.atlas && ((w.atlas.place && dist < 22) || (abs(x)<22 && abs(z+28)<18))) ||
+      (w.atlas && ((w.atlas.place && dist < 22) || (abs(x) < 22 && abs(z + 28) < 18))) ||
       dist < 3.5 ||
       campDistance(x, z) < 6 ||
       hypot(x, z + 28) < 14 ||
@@ -275,8 +285,14 @@ export function makeTile({ world: w, i, j, near }: TileJob) {
         )
       }
       const y = interp(positions, 1)
-      if (w.atlas && (abs(x)<11 && abs(z+28)<16 && (w.atlas.subjects.length || w.atlas.classic))) continue
-      if (y < 0.1 || abs(x - path(z, w)) < 0.53 || (!w.atlas && campDistance(x, z) < 4) || interp(normals, 1) < 0.72)
+      if (w.atlas && abs(x) < 11 && abs(z + 28) < 16 && (w.atlas.subjects.length || w.atlas.classic))
+        continue
+      if (
+        y < 0.1 ||
+        abs(x - path(z, w)) < 0.53 ||
+        (!w.atlas && campDistance(x, z) < 4) ||
+        interp(normals, 1) < 0.72
+      )
         continue
       const sample = field(w, x, z)
       const cover =

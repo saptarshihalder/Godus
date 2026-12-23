@@ -187,16 +187,16 @@ test('WebGPU draws a fused ellipse from saved scans and hides it on toggle', asy
   expect(errors).toEqual([])
 })
 
-test('a fresh WebGPU scan saves sub-pixel surface frames even without remote depth', async ({
-  page,
-}) => {
+test('a fresh WebGPU scan saves sub-pixel surface frames without a model download', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
     if (m.text().includes('Generation stopped')) console.log(m.text())
   })
-  // Exercise normal guide-depth fallback with the real bundled repair model.
-  await page.route('https://huggingface.co/**', (r) => r.abort('internetdisconnected'))
+  const forbidden: string[] = []
+  page.on('request', (req) => {
+    if (/huggingface|\.onnx|\/runtime\/|\/api\/generate/.test(req.url())) forbidden.push(req.url())
+  })
   await page.goto('/')
   await page.locator('#explore').click()
   await expect(page.locator('#status')).toContainText('WebGPU')
@@ -242,8 +242,8 @@ test('a fresh WebGPU scan saves sub-pixel surface frames even without remote dep
         }),
     )
   await expect.poll(getScan, { timeout: 75000 }).toHaveLength(5)
-  // The analytic pass comes first. The network later replaces the same id.
-  await expect(page.locator('#status')).toContainText('repairs', { timeout: 75000 })
+  expect(forbidden).toEqual([])
+  await expect(page.locator('#status')).toContainText('Local depth', { timeout: 75000 })
   await page.locator('#scan').click()
   const [count, frames, tilted, finite, ghosts] = await getScan()
   console.log('Scan sample count, tangent frames, sloped frames', count, frames, tilted)
@@ -318,9 +318,11 @@ test('mist at dusk preserves dark beams and lit windows on the tower at phone si
   expect(errors).toEqual([])
 })
 
-test('custom prompt creates and persists a tunnel and an extra structure on WebGPU',async({page})=>{
-  const errors:string[]=[]
-  page.on('pageerror',e=>errors.push(e.message))
+test('custom prompt creates and persists a tunnel and an extra structure on WebGPU', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
   await page.locator('#prompt').fill('A tunnel in Chinsurah')
   await page.locator('#send').click()
@@ -330,16 +332,35 @@ test('custom prompt creates and persists a tunnel and an extra structure on WebG
   await expect(page.locator('#prompt')).toHaveValue('')
   await page.locator('#exit').click()
   await expect(page.locator('#notice')).toContainText('Saved')
-  const w=await page.evaluate(()=>new Promise<any>((resolve,reject)=>{
-    const request=indexedDB.open('godus')
-    request.onsuccess=()=>{
-      const rows=request.result.transaction('worlds').objectStore('worlds').getAll()
-      rows.onsuccess=()=>resolve(rows.result[0])
-      rows.onerror=()=>reject(rows.error)
-    }
-  }))
+  const w = await page.evaluate(
+    () =>
+      new Promise<any>((resolve, reject) => {
+        const request = indexedDB.open('godus')
+        request.onsuccess = () => {
+          const rows = request.result.transaction('worlds').objectStore('worlds').getAll()
+          rows.onsuccess = () => resolve(rows.result[0])
+          rows.onerror = () => reject(rows.error)
+        }
+      }),
+  )
   expect(w.atlas.subjects).toEqual(['tunnel'])
   expect(w.atlas.terrain.id).toBe('river town')
   expect(w.events[0].op.asset).toBe('windmill')
   expect(errors).toEqual([])
+})
+
+test('an imported notebook plan starts locally without initiating cloud inference', async ({ page }) => {
+  const calls: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST') calls.push(request.url())
+  })
+  const packet = {
+    prompt: 'একটি আশ্রয়',
+    design: { ...featured[0].design, name: 'Glacial refuge', cues: ['ice tunnel', 'snowfield'] },
+  }
+  await page.goto('/#plan=' + encodeURIComponent(JSON.stringify(packet)))
+  await expect(page.locator('#worldName')).toHaveText('Glacial refuge')
+  await expect(page.locator('#status')).toContainText('Local world')
+  expect(new URL(page.url()).hash).toBe('')
+  expect(calls).toEqual([])
 })

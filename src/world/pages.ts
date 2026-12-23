@@ -5,7 +5,6 @@ export type Page = Pick<
   Patch,
   'id' | 'world' | 'view' | 'created' | 'source' | 'revision' | 'appearance'
 >
-export const cloudLimit = 8
 export const archiveLimit = 64
 export function header(p: Patch): Page {
   const { id, world, view, created, source, revision, appearance } = p
@@ -15,7 +14,7 @@ export function header(p: Patch): Page {
 export function appearance(w: World, state: { light: string; weather: string; flood: boolean }) {
   // Earlier captures include the dense fog and the old tower silhouette.
   return w.version === 3
-    ? [w.atlas?'atlas1':'illustration2', state.light, state.weather, Number(state.flood)].join('/')
+    ? [w.atlas ? 'atlas1' : 'illustration2', state.light, state.weather, Number(state.flood)].join('/')
     : undefined
 }
 
@@ -76,18 +75,16 @@ export function replayEdits(p: Patch, events: EventLog[]) {
         pz = p.points[i + 2]
       const main =
         (p.appearance && Math.abs(px) < 25 && Math.abs(pz + 28) < 3) ||
-        (p.appearance?.startsWith('atlas1/') && Math.abs(px)<15 && Math.abs(pz+28)<17) ||
+        (p.appearance?.startsWith('atlas1/') && Math.abs(px) < 15 && Math.abs(pz + 28) < 17) ||
         Math.hypot(px, pz + 28) < 16 ||
         Math.hypot(Math.abs(px) - 4.6, pz + 2.8) < 1.6
-      if ((op.broken !== undefined && main) || ((op.spawn||op.asset) && Math.hypot(px - x, pz - z) < (op.asset?13:6)))
+      if (
+        (op.broken !== undefined && main) ||
+        ((op.spawn || op.asset) && Math.hypot(px - x, pz - z) < (op.asset ? 13 : 6))
+      )
         p.points[i + 6] = 0
     }
   }
   p.revision = events.length
   return p
-}
-
-export function cloudSlots(w: World, pages: Page[]) {
-  const used = pages.filter((p) => p.source === 'cloud' || (!p.source && w.ai)).length
-  return Math.max(0, cloudLimit - Math.max(w.cloudAttempts ?? 0, used))
 }

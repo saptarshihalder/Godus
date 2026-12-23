@@ -80,8 +80,8 @@ export class Game {
           x: 0,
           y: height(world, 0, 8) + 1.85,
           z: 8,
-          yaw: -0.06,
-          pitch: world.atlas ? .052 : world.version === 3 ? 0.12 : 0.17,
+          yaw: world.atlas && structures.get(world.atlas.subjects[0])?.family === 'vault' ? 0 : -0.06,
+          pitch: world.atlas ? 0.052 : world.version === 3 ? 0.12 : 0.17,
           fly: false,
         }
   }
@@ -109,21 +109,24 @@ export class Game {
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     this.sky = new Atmosphere(w, scene)
     const atlas = w.atlas
-    this.main = atlas && !atlas.classic ? model(w,atlas.subjects[0])
-      : structure(w.design.landmark, w.design, 1, true, w.version === 3)
+    this.main =
+      atlas && !atlas.classic
+        ? model(w, atlas.subjects[0])
+        : structure(w.design.landmark, w.design, 1, true, w.version === 3)
     this.sky.paint?.style(this.main)
     this.main.traverse((part) => {
       if (part.userData.paint === 'leaves') this.dynamic.add(part)
     })
     this.main.position.set(0, height(w, 0, -28), -28)
-    if(atlas) {
-      if(!atlas.classic)this.walls=walls(this.main)
-      const other=atlas.subjects.slice(atlas.classic?0:1)
-      for(const [i,id] of other.entries()){
-        const x=i?16:-16, z=-20
-        const item=model(w,id,.51)
-        item.position.set(x,Math.max(0,height(w,x,z)),z)
-        item.rotation.y=i?-.48:.48
+    if (atlas) {
+      if (!atlas.classic) this.walls = walls(this.main)
+      const other = atlas.subjects.slice(atlas.classic ? 0 : 1)
+      for (const [i, id] of other.entries()) {
+        const x = i ? 16 : -16,
+          z = -20
+        const item = model(w, id, 0.51)
+        item.position.set(x, Math.max(0, height(w, x, z)), z)
+        item.rotation.y = i ? -0.48 : 0.48
         this.sky.paint?.style(item)
         this.addedWalls.push(...walls(item))
         scene.add(item)
@@ -140,7 +143,7 @@ export class Game {
     this.main.visible = !stateOf(w).broken
     this.sky.waterLevel = stateOf(w).flood ? 3.7 : 0
     for (const e of w.events) {
-      if(e.op.asset)this.addAsset(e.op.asset,e.where)
+      if (e.op.asset) this.addAsset(e.op.asset, e.where)
       else if (e.op.spawn) this.spawn(e.op.spawn, e.where)
     }
     if (w.version !== 3) {
@@ -194,12 +197,12 @@ export class Game {
         }
       scene.add(decor.build())
     } else {
-      if(!w.atlas || (!w.atlas.place && w.atlas.terrain.trees>15)){
+      if (!w.atlas || (!w.atlas.place && w.atlas.terrain.trees > 15)) {
         this.life = new Life(w, this.sky.paint!)
         scene.add(this.life.root)
         this.dynamic.add(this.life.root)
       }
-      if(!w.atlas || /floating island|sky island/i.test(w.prompt))
+      if (!w.atlas || /floating island|sky island/i.test(w.prompt))
         scene.add(islands(w, this.sky.paint!, this.dynamic))
       this.tiles = new TerrainStream(w, this.pose)
       await this.tiles.prime(this.pose, this.putTile)
@@ -450,15 +453,15 @@ export class Game {
           z = o.z + ((z - o.z) * (o.r + 0.26)) / d
         }
       }
-      if(this.main.visible && this.walls.length) {
-        const next=slide(this.walls,p.x,p.z,x,z)
-        x=next.x
-        z=next.z
+      if (this.main.visible && this.walls.length) {
+        const next = slide(this.walls, p.x, p.z, x, z)
+        x = next.x
+        z = next.z
       }
-      if(this.addedWalls.length){
-        const next=slide(this.addedWalls,p.x,p.z,x,z)
-        x=next.x
-        z=next.z
+      if (this.addedWalls.length) {
+        const next = slide(this.addedWalls, p.x, p.z, x, z)
+        x = next.x
+        z = next.z
       }
       if (
         this.main.visible &&
@@ -495,16 +498,17 @@ export class Game {
     this.camera.position.set(x, p.y, z)
     this.camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ')
   }
-  private addAsset(id:string,p:Pose){
-    const recipe=structures.get(id)
-    if(!recipe)return
-    const passage=recipe.family==='vault'
-    const offset=passage?recipe.h*.72+4:7
-    const x=p.x-offset*sin(p.yaw),z=p.z-offset*cos(p.yaw)
-    const item=model(this.world,id,passage ? 0.72:.44)
+  private addAsset(id: string, p: Pose) {
+    const recipe = structures.get(id)
+    if (!recipe) return
+    const passage = recipe.family === 'vault'
+    const offset = passage ? recipe.h * 0.72 + 4 : 7
+    const x = p.x - offset * sin(p.yaw),
+      z = p.z - offset * cos(p.yaw)
+    const item = model(this.world, id, passage ? 0.72 : 0.44)
     this.sky.paint?.style(item)
-    item.position.set(x,height(this.world,x,z),z)
-    item.rotation.y=p.yaw
+    item.position.set(x, height(this.world, x, z), z)
+    item.rotation.y = p.yaw
     this.addedWalls.push(...walls(item))
     this.scene.add(item)
   }
@@ -601,7 +605,11 @@ export class Game {
     this.scene.add(obj)
   }
   interact() {
-    if (this.main.visible && this.main.children.length && Math.hypot(this.pose.x, this.pose.z + 28) < 10) {
+    if (
+      this.main.visible &&
+      this.main.children.length &&
+      Math.hypot(this.pose.x, this.pose.z + 28) < 10
+    ) {
       this.edit({ broken: true }, 'Break landmark')
       this.ui.message('Landmark shattered · Type “rebuild” to restore')
     } else {
@@ -620,7 +628,7 @@ export class Game {
       for (let i = this.bodies.length - 1; i >= 0; i--) if (this.bodies[i].rubble) this.release(i)
     }
     this.sculptures.root.visible = this.main.visible = !this.sky.current.broken
-    if(op.asset)this.addAsset(op.asset,this.pose)
+    if (op.asset) this.addAsset(op.asset, this.pose)
     else if (op.spawn) this.spawn(op.spawn, this.pose)
     if (op.gravity === 'reverse')
       for (let i = 0; i < 9; i++)

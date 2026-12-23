@@ -2,9 +2,9 @@
 
 A WebGPU experiment in creating explorable worlds on a student budget. Walk past a landmark, change the weather or gravity in words, fly through a floating ring, and return to the same saved landscape.
 
-[Open the training notebook in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/Godus.ipynb) · [Kaggle-compatible notebook](research/Godus.ipynb) · [Architecture and measurements](research/REPORT.md)
+[Plan a world with EKA-1 in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/EKA-1.ipynb) · [Download the GPU notebook for Kaggle](research/EKA-1.ipynb) · [Architecture and measurements](research/REPORT.md)
 
-[Walk through Golden Meadow](https://godus-preview.superficial-link.workers.dev/?scene=meadow) · [Visit Kala Bazaar](https://godus-preview.superficial-link.workers.dev/?scene=bazaar) · [Choose your own world](https://godus-preview.superficial-link.workers.dev/)
+[Walk through a Chinsurah-inspired tunnel](https://godus-preview.superficial-link.workers.dev/?scene=chinsurah) · [Walk through Golden Meadow](https://godus-preview.superficial-link.workers.dev/?scene=meadow) · [Visit Kala Bazaar](https://godus-preview.superficial-link.workers.dev/?scene=bazaar) · [Choose your own world](https://godus-preview.superficial-link.workers.dev/)
 
 ![Golden Meadow at sunset running on WebGPU](research/screens/meadow-sunset.png)
 
@@ -12,7 +12,9 @@ A WebGPU experiment in creating explorable worlds on a student budget. Walk past
 
 ## Explore the illustrated worlds
 
-Enter any prompt or choose **Explore world** to start in first person. The same illustrated renderer handles local prompts, cloud designs and objects added during play. All five biomes use layered atmospheric depth, animated grass, clustered leaves and directional shadows. The seven landmark families share a regional palette for cloth, ceramics, light and masonry. A prompt can describe more than these procedural assets can represent. The local planner picks from that vocabulary and the optional cloud scans add surface detail.
+Enter a prompt to start in first person. Try *A railway tunnel in Chinsurah at dusk*, *A lighthouse and a fishing boat in a fjord* or *A bakery beside a windmill above rice terraces*. The [prompt catalogue](research/ATLAS.md) includes 211 structure and object recipes and 60 landscape profiles across five base biomes. Ten families of procedural builders share materials and geometry. Up to three subjects can appear together. Try *Add a windmill* during play.
+
+The river town uses Bengali shutters, utility wires, waterside steps and brickwork. Place references are artistic interpretations. Godus does not retrieve street maps or replicate exact geography. Unrecognized prompts can yield a general landscape. The three featured worlds keep their original designs.
 
 **My worlds** keeps the original terrain, landmark positions, edits and scan coordinates for saves from versions 1 and 2. All newly created worlds use version 3.
 
@@ -41,7 +43,7 @@ npm ci
 npm run dev
 ```
 
-Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in the mountains at sunset*. The dice suggest prompts. The local generator interprets a limited vocabulary and uses the full prompt as a deterministic layout seed. The live deployment can also use a language model and conditional image generation.
+Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in the mountains at sunset*. The dice suggest prompts. The local generator interprets a limited vocabulary and uses the full prompt as a deterministic layout seed.
 
 | Control | Action |
 | --- | --- |
@@ -50,17 +52,23 @@ Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in t
 | F or feather | Toggle flight. Use Space and Q to ascend and descend. |
 | E or hand | Throw a stone. Within 10 meters of the landmark, shatter it. |
 | Enter | Type a world event. Try “Flood the valley”, “Reverse gravity”, “Rebuild”, “बारिश करो” or “রাত হোক”. |
-| Scan | Enable or hide 3D detail. The first local repair downloads about 36 MB. Cloud depth estimation adds up to 30 MB. |
+| Scan | Show or hide 3D detail. The browser reads local color and depth buffers. |
 | Pulse | See render backend, resolution, recent frame times, location, edits, canopy splats and fused surfaces. |
 | Back arrow | Save to My worlds on this device. Clearing site storage erases those saves. |
 
-**Local mode** works without an account. If verification takes too long, choose **Play locally now**. The app falls back automatically after 14 seconds of waiting on the cloud planner. Recognized edits run locally. The optional scan reads the renderer's own RGB and depth buffers, estimates relative depth, repairs selected regions, and adds a layer of splats. Local scans cannot invent new semantic content. **Cloud mode** sends the prompt, layout and reference views to the Worker. It requests novel imagery for custom worlds. The three featured worlds always start locally. Cloud image generation pauses after eight attempts per world or on service failure. Local scans can continue up to 64 archived camera views, subject to available storage. Terrain continues to stream. Disabling a scan stops scheduling new views. Already submitted requests may consume quota.
+**Local mode** runs without an account. **Scan** stores up to 64 camera views in IndexedDB on this device. Recognized edits run locally. If the optional EKA-1 Director is configured, it receives custom prompts and any edits the local parser cannot resolve. Choose **Play locally now** during verification or wait up to 14 seconds for automatic fallback. The app sends no camera views to a model.
+
+## Use EKA-1 without a hosted server
+
+Open the [Soket EKA-1 notebook](research/EKA-1.ipynb) with a GPU and internet access. It builds the official patched llama.cpp, verifies the 20.3 GB Q5_K_M weights, and listens only on the notebook machine. Allow at least 25 GB free disk. A 24 GB GPU or larger is preferable. Smaller GPUs may spill into system RAM or run out of memory. Free notebook capacity varies.
+
+Run through the prompt cell, then open **Play this world in Godus**. The URL fragment contains the prompt and design. Treat the link as private if the prompt is sensitive. Godus validates the design, clears the fragment and starts local play with a fresh save. The notebook can then be shut down. EKA-1 produces text plans. WebGPU creates the visuals.
 
 ## Ray tracing and Gaussian rendering
 
 Try *An alpine observatory surrounded by snowy pine trees at sunset*. Approach one of the spiral sculptures. Move sideways so the foreground crosses the skyline. The spiral sculptures, stone lamps, pierced tablets, dome and portal lip use bounded signed-distance ray tracing with surface normals, sky highlights and optional self-shadows. The rest of the world uses rasterized geometry. If frame times rise, the renderer drops secondary rays and lowers resolution. The solid surfaces remain visible when a Gaussian becomes too large or distorted to trust.
 
-The view archive uses a small table of camera positions to load two to four nearby scans. Capture starts with analytic geometry and color, with no model download on that path. The browser then refines uncertain regions. The diagnostic panel shows resident scans separately from saved views. Saves stay in this browser and origin. IndexedDB v1 saves migrate when opened with the new client.
+The view archive uses a small table of camera positions to load two to four nearby scans. Capture starts with analytic geometry and color, with no model download on that path. The diagnostic panel shows resident scans separately from saved views. Saves stay in this browser and origin. IndexedDB v1 saves migrate when opened with the new client.
 
 
 ![The alpine observatory rendered on WebGPU](research/screens/ink-frost.png)
@@ -82,44 +90,33 @@ npm run e2e
 
 Run `npm run tour` after building for an optional five-minute flight, scan, weather and destruction test. It writes timing samples, JavaScript heap usage in MiB, and saved state to `artifacts/tour.json`. Set `SOFTWARE_GPU=1` on headless Linux to use SwiftShader. The renderer targets 60 fps on laptops and 30 on devices with coarse pointers. These are tuning targets. Use **Pulse** on the intended hardware to see the measured frame times.
 
-Set CHROMIUM_PATH to use a system Chromium. Playwright exercises a software WebGPU adapter for functional checks. Use a real device to measure interactive speed. The prebuild step splits the ONNX Runtime Web binary and FP32 model into chunks smaller than 5 MiB so that the static site also fits Cloudflare preview limits.
+Set CHROMIUM_PATH to use a system Chromium. Playwright exercises a software WebGPU adapter for functional checks. Use a real device to measure interactive speed.
 
 ## Deploy on Cloudflare
 
-The same Worker serves the Vite build and same-origin APIs. A permanent account with Workers AI, Workers Static Assets and a SQLite Durable Object is required for the full live configuration. Use the Workers Free plan to avoid overages.
+The Worker serves static assets, an optional EKA-1 Director and a SQLite Durable Object for request limits. Run `npm ci`, `npx wrangler login` and `npm run deploy` for a new Worker. It defaults to local play. For an existing claimed deployment called **godus-preview**, use `npm run deploy:claimed` to preserve dashboard configuration.
 
-1. Authenticate with `npx wrangler login`. Run `npm run deploy` to create the Worker and its budget object. This first deployment leaves AI access closed.
-2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/) for the deployed hostname. Set TURNSTILE_SECRET with `npx wrangler secret put TURNSTILE_SECRET --env=""`. Run `npx wrangler deploy --env="" --var "TURNSTILE_SITE:YOUR_PUBLIC_SITE_KEY"` from the built repository. Preserve the site key on future deploys.
-3. Check `/api/config` for live mode, then create a custom world. The first scan should progress from a pending view to a count of repaired pixels. Check the Worker logs and AI dashboard for model availability, latency and actual consumption. A missing credential or provider failure keeps local play available.
+### Optional live text planning
 
-For GitHub Actions, set the production environment secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and TURNSTILE_SECRET, and the production variable TURNSTILE_SITE. Run the manual deployment workflow on main. Normal pushes run tests. The token must have access to deploy the Worker, bind Workers AI and create its Durable Object.
+1. Serve [Soket AI Labs EKA-1](https://huggingface.co/soketlabs/EKA-1) using the model card’s patched vLLM instructions with the served name `eka`. Protect the OpenAI-compatible API with authentication and TLS. The Worker expects a base URL ending in `/v1`, JSON schema support and a response within nine seconds.
+2. In Worker settings configure `EKA_API_KEY` as a secret if the server requires a bearer token. Set `EKA_BASE_URL` to the HTTPS base URL. Use [Turnstile](https://developers.cloudflare.com/turnstile/get-started/) for the Worker hostname with a public `TURNSTILE_SITE` variable and `TURNSTILE_SECRET` secret. Keep secrets out of client code.
+3. Verify `/api/config`. The director reports `local` until the URL and Turnstile are configured. A configured value of `soketlabs/EKA-1` indicates routing, not a health check. Test a custom prompt and check upstream logs to verify inference. Invalid responses and timeouts return control to the local parser.
 
-The preview configuration intentionally omits the AI binding. Temporary accounts support a subset of products and must be claimed within an hour. A complete Cloudflare deployment requires re-deploying the production configuration.
-
-To update an **already claimed** Worker called `godus-preview` that already has Workers AI, the budget object and both Turnstile settings, keep the name and host. From an authenticated checkout of the current main branch, run the following commands. Check that Wrangler is using the correct account before publishing.
-
-```sh
-npx wrangler whoami
-npm ci
-npm run deploy:claimed
-```
-
-The claimed deployment command checks for an existing Worker before using the production bindings and preserving dashboard variables. You can also choose **godus-preview** when manually running the GitHub workflow with Cloudflare deployment credentials configured. Deploying with `--env preview` would remove the AI binding. Verify `/api/config` on the deployed host and create a custom world to check inference.
+GitHub Actions runs tests on push. The manual deployment workflow uses the production environment and requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Configure the Worker settings above separately after the first deployment.
 
 ### Requests and budget
 
 | Route | Contract |
 | --- | --- |
-| GET /api/config | Availability and public Turnstile key |
+| GET /api/config | Selected Director, availability and public Turnstile key |
 | POST /api/verify | Turnstile proof for a short-lived visitor ticket |
 | POST /api/world | Prompt to validated world design |
 | POST /api/event | Prompt and design to a restricted set of edits |
-| POST /api/generate | Prompt, design, seed, anchor ID and base64 guide plus optional reference to base64 image |
 
-Requests use same-origin JSON and visitor tickets. Generated text can only supply schema-checked data. State stays in IndexedDB. The Worker stores a daily budget counter, pseudonymous IP identifier and short-lived ticket per visitor. No provider credential is shipped to the client. Dynamic inference uses [Gemma 4](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) and [FLUX.2 Klein 4B](https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/).
+Requests use same-origin JSON and visitor tickets. Generated text can only supply schema-checked data. State stays in IndexedDB. The Worker stores a daily budget counter, pseudonymous IP identifier and short-lived ticket per visitor. No provider credential is shipped to the client. EKA-1 is the sole inference backend.
 
-The budget is a conservative estimate. A 512² output and two 512² inputs currently cost about 36.79 neurons. The ledger reserves 44 per image and 65 per Director call before inference. It stops at 960 reserved units per visitor IP and 9,000 total per UTC day. It cannot observe usage elsewhere on the account or enforce provider prices. The provider's Free tier is the billing backstop. Check [current pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) before enabling a paid plan.
+Each Director attempt reserves 65 internal units before inference. Daily limits of 960 per visitor and 9,000 globally cap the number of attempts at 14 and 138 respectively. Configure separate billing limits on the inference host.
 
 ## Credits
 
-Original concept by Saptarshi Halder. Five [Poly Haven material maps](public/materials/CREDITS.txt) are bundled under CC0. The three gallery illustrations were generated for this project. The included repair weights were trained with the accompanying synthetic generator. Browser inference uses ONNX Runtime Web and a pinned [Depth Anything V2 Small ONNX conversion](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d) fetched from Hugging Face on demand. The depth model is Apache 2.0. Third-party packages and hosted AI services retain their own licenses and terms.
+Original concept by Saptarshi Halder. Five [Poly Haven material maps](public/materials/CREDITS.txt) are bundled under CC0. The three gallery illustrations were generated for this project. The [earlier repair experiment](research/Godus.ipynb) and its weights are kept under research and excluded from the site. EKA-1 weights are published by Soket AI Labs under Apache 2.0. Third-party packages retain their licenses.

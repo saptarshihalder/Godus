@@ -1,6 +1,5 @@
 import * as T from 'three/webgpu'
 import { positionView, vec4 } from 'three/tsl'
-import { draw } from '../api'
 import { catalog, pageFor, storeView } from '../storage'
 import { height } from './land'
 import { packedDepth } from './sculpture'
@@ -14,7 +13,6 @@ import {
   appearance,
   workingSet,
   header,
-  cloudSlots,
   needsCapture,
   predictPose,
   replayEdits,
@@ -68,23 +66,16 @@ async function guide(game: Game, a: Anchor) {
   }
   try {
     const [rgb, d] = await pending
-    const pixels = new ImageData(N, N),
+    const pixels = new Uint8Array(N * N * 4),
       z = new Uint16Array(N * N)
     const bytes = new Uint8Array(rgb.buffer, rgb.byteOffset, rgb.byteLength),
       db = new Uint8Array(d.buffer, d.byteOffset, d.byteLength)
     for (let y = 0; y < N; y++) {
       const off = (game.gpu ? y : N - y - 1) * N * 4
-      pixels.data.set(bytes.subarray(off, off + N * 4), y * N * 4)
+      pixels.set(bytes.subarray(off, off + N * 4), y * N * 4)
       for (let x = 0; x < N; x++) z[y * N + x] = db[off + x * 4] * 256 + db[off + x * 4 + 1]
     }
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = N
-    canvas.getContext('2d')!.putImageData(pixels, 0, 0)
-    return {
-      image: canvas.toDataURL('image/jpeg', 0.88).split(',')[1],
-      z,
-      matrix: cam.matrixWorld.toArray(),
-    }
+    return { pixels, depth: z, matrix: cam.matrixWorld.toArray() }
   } finally {
     target.dispose()
     depth.dispose()
@@ -92,7 +83,7 @@ async function guide(game: Game, a: Anchor) {
   }
 }
 type Capture = Awaited<ReturnType<typeof guide>>
-type Lift = Pick<Patch, 'points' | 'axes'> & { repaired: number; depthInferred: boolean }
+type Lift = Pick<Patch, 'points' | 'axes'>
 export class Dreamer {
   patches: Patch[] = []
   private pages: Page[] = []
@@ -113,8 +104,6 @@ export class Dreamer {
   )
   private worker?: Worker
   private task = new AbortController()
-  private cloudPaused = false
-  private lightMode = false
   private idle?: number
   enabled: boolean
   layer: GaussianLayer
@@ -132,7 +121,6 @@ export class Dreamer {
       })
       .catch(() => {
         this.loaded = true
-        this.cloudPaused = true
         game.ui.message('Storage unavailable · Using local detail')
       })
   }
@@ -151,16 +139,10 @@ export class Dreamer {
     if (!this.enabled) {
       this.layer.build([])
       this.patches = []
-      this.game.ui.status('Neural detail off')
+      this.game.ui.status('Gaussian detail off')
     } else {
       this.tickAt = this.next = 0
-      this.cloudPaused = false
-      this.lightMode = false
-      this.game.ui.message(
-        this.game.world.ai
-          ? 'Cloud detail enabled'
-          : 'Gaussian scan · Local repair model loads in the background',
-      )
+      this.game.ui.message('Gaussian scan · Using local surface depth')
     }
   }
   stop() {
@@ -188,8 +170,7 @@ export class Dreamer {
     // Never leave copies of removed geometry in a crossfade. Cold views
     // replay the same edit log before being paged in.
     if (changed) {
-      // Keep pages on disk for the return trip. Don't spend another GPU
-      // request just because the player changed the time of day.
+      // Retain pages for when the player returns to this lighting.
       this.patches = this.patches.filter(this.compatible)
       this.next = Math.max(this.next, this.game.time + 2.5)
       this.tickAt = 0
@@ -264,7 +245,7 @@ export class Dreamer {
       .finally(() => {
         this.busy = false
         this.next = Math.max(this.next, game.time + 2)
-        // Release ONNX and its GPU allocations during long walks between scans.
+        // Release the capture worker during long walks between scans.
         clearTimeout(this.idle)
         if (this.worker)
           this.idle = window.setTimeout(() => {
@@ -275,19 +256,10 @@ export class Dreamer {
           }, 45000)
       })
   }
-  private async lift(
-    frame: Capture,
-    view: Anchor,
-    image: string,
-    draft: boolean,
-    local: boolean,
-    signal: AbortSignal,
-  ) {
-    const worker = (this.worker ??= new Worker(new URL('../ml/inference.ts', import.meta.url), {
+  private async lift(frame: Capture, signal: AbortSignal) {
+    const worker = (this.worker ??= new Worker(new URL('./capture.worker.ts', import.meta.url), {
       type: 'module',
     }))
-    const previous = this.patches.find((p) => p.id !== view.id)
-    const depth = draft ? frame.z.slice() : frame.z
     return new Promise<Lift>((resolve, reject) => {
       let done = false
       const finish = (err?: Error, result?: Lift) => {
@@ -303,29 +275,17 @@ export class Dreamer {
         } else resolve(result!)
       }
       const cancel = () => finish(signal.reason)
-      const timeout = window.setTimeout(() => finish(Error('Model timeout')), draft ? 14000 : 40000)
+      const timeout = window.setTimeout(() => finish(Error('Scan timeout')), 14000)
       signal.addEventListener('abort', cancel, { once: true })
       worker.onmessage = ({ data }) => (data.error ? finish(Error(data.error)) : finish(undefined, data))
-      worker.onerror = () => finish(Error('Inference worker stopped'))
-      worker.postMessage(
-        {
-          image,
-          view,
-          matrix: frame.matrix,
-          depth,
-          local,
-          draft,
-          previous: draft ? undefined : previous?.points,
-          previousView: previous?.view,
-        },
-        [depth.buffer],
-      )
+      worker.onerror = () => finish(Error('Capture worker stopped'))
+      worker.postMessage(frame, [frame.depth.buffer, frame.pixels.buffer])
     })
   }
   private async publish(p: Patch, signal: AbortSignal) {
     signal.throwIfAborted()
     this.pages = this.pages.filter((q) => q.id !== p.id).concat(header(p))
-    // Invalidate any outstanding read of the draft before replacing it.
+    // Invalidate any outstanding read of the previous page.
     this.revision++
     const wanted = new Set(this.select().map((q) => q.id))
     if (wanted.has(p.id)) {
@@ -335,7 +295,6 @@ export class Dreamer {
     try {
       await storeView(p)
     } catch {
-      this.cloudPaused = true
       this.next = Infinity
       this.game.ui.message('Storage full · Keeping current detail in memory')
     }
@@ -348,71 +307,24 @@ export class Dreamer {
     game.ui.status('Scanning nearby surfaces…')
     const frame = await guide(game, view)
     signal.throwIfAborted()
-    const patch = (r: Lift, image: string, source: Patch['source']): Patch => ({
-      id: view.id,
-      world: w.id,
-      appearance: appearance(w, game.sky.current),
-      view,
-      points: r.points,
-      axes: r.axes,
-      image,
-      source,
-      revision,
-      created: Date.now(),
-    })
-    const first = await this.lift(frame, view, frame.image, true, true, signal)
-    if (!first.points.length) throw Error('Empty guide')
-    const slots = cloudSlots(w, this.pages)
-    const ref = this.patches.find((p) => p.source === 'cloud' || (!p.source && w.ai))?.image
-    await this.publish(patch(first, frame.image, 'guide'), signal)
-    let image = frame.image,
-      cloud = false
-    game.ui.status('Gaussian detail · Refining edges')
-    if (w.ai && !this.cloudPaused && slots > 0) {
-      // Persist the attempt before contacting the provider. Re-entry or a
-      // failed download must not silently create fresh cloud budget.
-      w.cloudAttempts = 8 - slots + 1
-      if (await game.persist()) {
-        signal.throwIfAborted()
-        try {
-          game.ui.status('Gaussian detail · Generating view ' + w.cloudAttempts + ' / 8')
-          image = await draw(w, view.id, frame.image, ref, signal)
-          cloud = true
-        } catch {
-          signal.throwIfAborted()
-          this.cloudPaused = true
-          game.ui.message('Cloud detail paused · Continuing with local scans')
-        }
-      } else this.cloudPaused = true
-    }
-    if (this.lightMode && !cloud) {
-      game.ui.status('Gaussian detail · Local guide')
-      return
-    }
-    signal.throwIfAborted()
-    try {
-      // Always preserve the provider image, even when the larger depth
-      // network cannot be loaded on this device.
-      if (cloud) {
-        const generated = await this.lift(frame, view, image, true, false, signal)
-        await this.publish(patch(generated, image, 'cloud'), signal)
-        game.ui.status('Generated surfaces · Refining edges')
-        if (this.lightMode) return
-      }
-      const result = await this.lift(frame, view, image, false, !cloud, signal)
-      if (!result.points.length) throw Error('No refined samples')
-      await this.publish(patch(result, image, cloud ? 'cloud' : 'local'), signal)
-      game.ui.status(
-        this.pages.length +
-          (this.pages.length === 1 ? ' view · ' : ' views · ') +
-          result.repaired +
-          ' repairs · ' +
-          (result.depthInferred ? 'AI depth' : 'Guide depth'),
-      )
-    } catch {
-      signal.throwIfAborted()
-      this.lightMode = true
-      game.ui.status('Gaussian detail · Model unavailable')
-    }
+    const result = await this.lift(frame, signal)
+    if (!result.points.length) throw Error('Empty guide')
+    await this.publish(
+      {
+        id: view.id,
+        world: w.id,
+        appearance: appearance(w, game.sky.current),
+        view,
+        points: result.points,
+        axes: result.axes,
+        source: 'local',
+        revision,
+        created: Date.now(),
+      },
+      signal,
+    )
+    game.ui.status(
+      this.pages.length + (this.pages.length === 1 ? ' view · ' : ' views · ') + 'Local depth',
+    )
   }
 }

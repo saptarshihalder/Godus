@@ -3,15 +3,21 @@ import type { Design } from '../model'
 // The first spelling is the stable key in saves. Aliases are input only.
 // Dimensions mean different things per builder, e.g. radius and half length
 // for a vault, frontage and floor count for a house.
-export type Family = 'vault'|'crossing'|'home'|'shop'|'tower'|'keep'|'factory'|'waterside'|'round'|'plaza'
-export type Recipe = { id:string; words:string[]; family:Family; w:number; h:number; trim:string }
+export type Family =
+  'vault' | 'crossing' | 'home' | 'shop' | 'tower' | 'keep' | 'factory' | 'waterside' | 'round' | 'plaza'
+export type Recipe = { id: string; words: string[]; family: Family; w: number; h: number; trim: string }
 export type Terrain = {
-  id:string; words:string[]
-  form:'plain'|'rock'|'dunes'|'river'|'terrace'|'town'
+  id: string
+  words: string[]
+  form: 'plain' | 'rock' | 'dunes' | 'river' | 'terrace' | 'town'
   biome: Design['biome']
-  dist:number; width:number; relief:number; trees:number; tint:number
+  dist: number
+  width: number
+  relief: number
+  trees: number
+  tint: number
 }
-const shapes: [string,Family,number,number,string][] = [
+const shapes: [string, Family, number, number, string][] = [
   ['tunnel|সুড়ঙ্গ|সুড়ঙ্গপথ|সুরঙ্গ|सुरंग', 'vault', 4, 12, 'brick'],
   ['railway tunnel|rail tunnel|train tunnel|railroad tunnel', 'vault', 4, 15, 'rails'],
   ['road tunnel|highway tunnel|motorway tunnel', 'vault', 6, 14, 'stripes'],
@@ -141,7 +147,13 @@ const shapes: [string,Family,number,number,string][] = [
   ['shipyard|dry dock', 'factory', 5, 1, 'crane'],
   ['hangar|aircraft hangar', 'factory', 4, 2, 'arch'],
   ['airport|airport terminal|airfield', 'factory', 6, 2, 'control'],
-  ['train station|railway station|railroad station|rail station|রেল স্টেশন|স্টেশন|रेलवे स्टेशन', 'factory', 6, 1, 'rail'],
+  [
+    'train station|railway station|railroad station|rail station|রেল স্টেশন|স্টেশন|रेलवे स्टेशन',
+    'factory',
+    6,
+    1,
+    'rail',
+  ],
   ['subway station|metro station|underground station', 'factory', 4, 1, 'metro'],
   ['bus station|bus terminal', 'factory', 5, 1, 'bus'],
   ['tram stop|bus stop|bus shelter', 'factory', 2, 1, 'canopy'],
@@ -226,7 +238,7 @@ const shapes: [string,Family,number,number,string][] = [
 ]
 
 // Channel offset and half-width in metres, relief percentage, tree cover, sunlit pigment.
-const profiles: [string,Terrain['form'],Terrain['biome'],number,number,number,number,number][] = [
+const profiles: [string, Terrain['form'], Terrain['biome'], number, number, number, number, number][] = [
   ['meadow|grassland|prairie|green field', 'plain', 'rift', 32, 2, 46, 90, 0x86b843],
   ['savanna|savannah', 'plain', 'rift', 25, 1, 57, 18, 0xd9af44],
   ['steppe', 'plain', 'rift', 34, 0, 38, 8, 0xb9a25e],
@@ -272,7 +284,16 @@ const profiles: [string,Terrain['form'],Terrain['biome'],number,number,number,nu
   ['frozen lake|ice lake', 'river', 'frost', 26, 16, 32, 41, 0xb1dfed],
   ['canal|canals|canal district', 'river', 'rift', 15, 4, 10, 14, 0xb4a580],
   ['rapids|mountain stream', 'river', 'rift', 18, 5, 155, 62, 0x82b760],
-  ['rice paddies|rice fields|paddy field|rice terraces|ধানক্ষেত', 'terrace', 'rift', 23, 4, 57, 18, 0x9fcd39],
+  [
+    'rice paddies|rice fields|paddy field|rice terraces|ধানক্ষেত',
+    'terrace',
+    'rift',
+    23,
+    4,
+    57,
+    18,
+    0x9fcd39,
+  ],
   ['tea garden|tea plantation|tea estate', 'terrace', 'rift', 33, 2, 136, 32, 0x559942],
   ['terraced hills|terraces', 'terrace', 'rift', 36, 4, 112, 50, 0x77a245],
   ['salt pans|salt marsh', 'terrace', 'isles', 24, 6, 21, 8, 0xd7d2b5],
@@ -289,15 +310,28 @@ const profiles: [string,Terrain['form'],Terrain['biome'],number,number,number,nu
   ['alley|alleyway|narrow street', 'town', 'rift', 34, 3, 12, 8, 0xa58770],
 ]
 
-function spellings(names:string) {
-  const words=names.split('|')
-  return {id:words[0],words}
+function spellings(names: string) {
+  const words = names.split('|')
+  return { id: words[0], words }
 }
-export const recipes: Recipe[]=shapes.map(([names,family,w,h,trim])=>({
-  ...spellings(names),family,w,h,trim
+export const recipes: Recipe[] = shapes.map(([names, family, w, h, trim]) => ({
+  ...spellings(names),
+  family,
+  w,
+  h,
+  trim,
 }))
-export const landscapes: Terrain[]=profiles.map(([names,form,biome,dist,width,relief,trees,tint])=>({
-  ...spellings(names),form,biome,dist,width,relief,trees,tint
-}))
-export const structures = new Map(recipes.map(r=>[r.id,r]))
-export const settings = new Map(landscapes.map(r=>[r.id,r]))
+export const landscapes: Terrain[] = profiles.map(
+  ([names, form, biome, dist, width, relief, trees, tint]) => ({
+    ...spellings(names),
+    form,
+    biome,
+    dist,
+    width,
+    relief,
+    trees,
+    tint,
+  }),
+)
+export const structures = new Map(recipes.map((r) => [r.id, r]))
+export const settings = new Map(landscapes.map((r) => [r.id, r]))

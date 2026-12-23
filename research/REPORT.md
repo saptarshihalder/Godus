@@ -4,13 +4,13 @@
 
 ```mermaid
 flowchart LR
-    prompt[World description or event] --> director[Gemma tool call or local parser]
+    prompt[World description or event] --> director[Soket EKA-1 or local parser]
     director --> graph[World seed, design and ordered edits]
     graph --> mesh[Streamed geometry and simulation]
     mesh --> frame[WebGPU or WebGL 2]
     mesh --> view[Off-camera RGB and depth]
-    view --> dream[FLUX.2 in live mode, guide in local mode]
-    dream --> lift[Depth alignment and masked repair]
+    view --> lift[Fit splats directly to measured surfaces]
+
     lift --> consensus[Independent camera check]
     consensus --> db[(IndexedDB)]
     db --> frame
@@ -23,7 +23,9 @@ flowchart LR
 
 **Choosing views.** Rank a small set of virtual cameras in front, behind and off to the sides of the player. The union of seven weighted future footprints estimates demand. Value new cells, give almost the same priority to a second observation, then sharply discount saturated cells. The heuristic uses a grid rather than full visibility or learned trajectory probabilities. The first view starts near the player. Subsequent cameras can be displaced from the actual path.
 
-**Neural surface reconstruction.** A 90-degree offscreen camera produces a 512-square guide and a linear depth buffer. Use the same camera to unproject the resulting imagery. In cloud mode, the guide and an optional resident reference constrain a one-image FLUX.2 request. In local mode, the guide supplies color directly. For generated images, Depth Anything V2 Small predicts relative depth. Local images already have renderer depth and skip the external model. Fit inverse depth to the scaffold by least squares and limit corrections to avoid displacing fixed landmarks. If depth inference fails, use renderer depth. A dedicated worker reprojects previous samples, rejects occluded history, and ranks 64-square tiles by depth discontinuities. Only the top five tiles go through the small repair network. It runs once per selected **view**, outside the frame loop.
+**World planning.** The optional [EKA-1 notebook](EKA-1.ipynb) and Worker use the same JSON schema and catalogue. A plan can provide English cues for multilingual or unfamiliar requests. Explicit matches take priority. The browser maps the result to [procedural recipes](ATLAS.md) and streams the environment from the seed. A notebook link can supply a short prompt and a validated design. It cannot inject a save, edit history, endpoint or remote generation request.
+
+**Surface reconstruction.** A 90-degree offscreen camera produces matching color and linear depth at 512 × 512. Transfer both buffers to a browser worker and unproject the samples directly. Physics and geometry supply depth. No camera images go to the Director. The earlier repair network remains a separate research experiment.
 
 ## Version 3 landscapes
 
@@ -47,9 +49,9 @@ A worker transfers the position, normal, color and grass arrays for one tile at 
 
 The archive borrows the working-set idea from out-of-core inference. The unit of paging is a camera observation, not a layer of a language model. An IndexedDB catalog indexes up to 64 poses, timestamps, sources and edit revisions. Only the most relevant two to four camera observations enter reconstruction. The rank combines current distance, predicted distance, angular disagreement and a retention bonus. Prediction uses measured velocity with a 12-unit lookahead cap. The runtime defers capture once it has a nearby pair with appropriate headings. Cloud generation is metered independently from local capture. The camera benchmark below measures the original scoring policy in isolation.
 
-On moving back, pages load by key. Before display, the event log masks points around structures changed since capture. A monotonically increasing revision prevents late reads or models from restoring older geometry. During transitions two field buffers can coexist. The resident page limit does not include inference weights, temporary GPU buffers or transition geometry.
+On moving back, pages load by key. Before display, the event log masks points around structures changed since capture. A monotonically increasing revision prevents late reads from restoring older geometry. During transitions two field buffers can coexist. The resident page limit does not include temporary GPU buffers or transition geometry.
 
-The first pass unprojects the rendered RGB-D guide into Gaussian surfaces without loading ONNX. A generated view can replace that provisional page under the same ID. The refinement pass updates the same slot and can fail without losing that first pass. Runtime and model shards load into one preallocated buffer instead of accumulating an array of all chunks in RAM. The inference worker is terminated after 45 seconds idle. It may incur cold-start cost on the next scan.
+On storage failure the current page stays in memory. The next capture waits until the user restarts scanning. Earlier saves with per-page images and surface tangents remain readable.
 
 ## Bounded ray tracing
 
@@ -83,7 +85,7 @@ Every scan fragment must pass the hardware depth test and have a nearby opaque s
 | --- | --- |
 | ![Streaks across empty sky and the bridge](screens/scan-before.png) | ![Clear sky and bridge during the turn](screens/scan-after.png) |
 
-On the first bridge in The Rift, enable Scan, wait for local repair, walk forward while dragging right, then press E to throw. The orange projectile now starts in front of the camera and shrinks if the player flies into it. Look through the ring and above the path for misplaced brown patches. These captures use separate runs of the same interaction in Chromium with software WebGPU. Frame timing can differ. The browser tests also inject a valid surface sample, a floating sample and an oversized one, toggle the scan off and on, and approach the surface.
+On the first bridge in The Rift, enable Scan, wait for local depth, walk forward while dragging right, then press E to throw. The orange projectile now starts in front of the camera and shrinks if the player flies into it. Look through the ring and above the path for misplaced brown patches. These captures use separate runs of the same interaction in Chromium with software WebGPU. Frame timing can differ. The browser tests also inject a valid surface sample, a floating sample and an oversized one, toggle the scan off and on, and approach the surface.
 
 | Destroy the landmark | Rebuild and switch to night |
 | --- | --- |
@@ -94,7 +96,7 @@ On the first bridge in The Rift, enable Scan, wait for local repair, walk forwar
 In a sheaf of surface data, a section over one region restricts to its overlaps with other regions. The two ways of restricting neighboring sections should agree there. Godus borrows that compatibility check for incomplete and noisy measurements.
 
 1. Each camera supplies a local collection of observations. Restrict comparison to nearby world-space cells, including neighbors across a cell boundary.
-2. Require distinct cameras in the same world, a horizontal baseline of at least 1.5 units, a separation bounded by both sample footprints and 0.32 units, and RGB L1 disagreement at most 0.42. When tangent frames exist, check normal alignment and separation along both normals. Invalidated samples and repaired edge estimates cannot confirm a surface.
+2. Require distinct cameras in the same world, a horizontal baseline of at least 1.5 units, a separation bounded by both sample footprints and 0.32 units, and RGB L1 disagreement at most 0.42. When tangent frames exist, check normal alignment and separation along both normals. Invalidated samples and edge samples cannot confirm a surface.
 3. Check every pair in a group. A agrees with B and B agrees with C is insufficient to merge A and C. Traverse cameras by stable ID so completion order cannot decide the output.
 4. Produce one Gaussian per compatible group. Normalize inverse footprint-area weights to sum to one and average positions and linear-light colors. Keep the finest measured frame. This avoids blending opposing tangent bases to zero. Isolated samples fade over three minutes. Raw anchor data stays in IndexedDB and the groups are rebuilt on reload or geometry edits.
 
@@ -121,6 +123,10 @@ Run `npm run bench` for the route below. Both methods make eight observations on
 
 This one trajectory improves coverage and loses overlap. Evaluate more routes, wall occlusion and texture agreement before drawing a conclusion about perceptual quality.
 
+### Archived repair experiment
+
+These weights and measurements are for offline research. The published browser build omits this network.
+
 The repair model has 2,125,845 parameters. It uses a 12-channel input, a multiscale convolutional encoder, a full-resolution skip and a five-channel head. The previous prediction is reprojected outside the network. Inputs are RGB, previous RGB, inverse depth, mask, XY motion, history validity and staleness. Outputs are RGB, corrected inverse depth and confidence. A hard mask preserves known colors.
 
 The included [metrics](metrics.json) were measured after 1,200 CPU optimization steps, batch size 3, with three-frame self-conditioned rollouts. Validation used 48 held-out synthetic clips of four textured planes with parallax. The baseline uses valid history and a coarse fill elsewhere. The learned model reduced masked RGB MAE from 0.04539 to 0.02962, a **34.7% relative reduction**. The training script checks FP32 ONNX parity against PyTorch. Use the notebook for Kaggle or Colab. To reproduce from the repo root locally, install the research requirements and run the following command.
@@ -129,15 +135,15 @@ The included [metrics](metrics.json) were measured after 1,200 CPU optimization 
 python research/train.py --batch 3 --steps 1200 --frames 3
 ```
 
-Browser checks used Chromium with software WebGPU and WebGL 2. The local WebGPU scan used WASM inference and a locally cached copy of the pinned depth model. The local command test contains 100 generated multilingual fixtures covering 25 intents. This is a parser regression suite. It does not measure free-form language understanding.
+The current browser tests exercise live RGB-D capture and tangent reconstruction on software WebGPU, plus older saved scans. No on-device model downloads are needed.
 
 ## Remaining experiments
 
 - Measure sustained frame rate, input latency, rapid-turn coverage and five-minute loop closure on physical hardware. Use the pulse display to record resolution, frame time and backend. Test both flight and walking.
 - Compare the same generated anchors with and without repair on held-out rendered sequences. Collect perceptual scores and blinded comparisons as well as pixel error. Evaluate FP16 on actual shader-f16 hardware.
-- Validate the live cloud models with real prompts, reference views and Turnstile. Check depth alignment, per-session neurons and availability. Cloud edits are constrained to supported operations. There is no general rigid-body destruction, fluid dynamics or learned character simulation.
-- Test actor-local memory and learned view scoring on paths with many occlusions. Larger video-model distillation and Sarvam visual expert grafting are future training experiments. No Genie 3 equivalence, 720p/24 fps or real-scene quality result has been demonstrated.
+- Measure EKA-1 planning quality, schema compliance and latency on a GPU host with multilingual descriptions. Compare against the local parser on held-out requests.
+- Test actor-local memory and learned view scoring on paths with many occlusions. Larger video-model distillation remains a future training experiment. The prototype makes no Genie 3 equivalence or sustained frame-rate claim.
 
 ## References
 
-[2D Gaussian Splatting for Geometrically Accurate Radiance Fields](https://arxiv.org/abs/2403.17888) · [Mip-Splatting](https://arxiv.org/abs/2311.16493) · [Genie 3](https://deepmind.google/discover/blog/genie-3-a-new-frontier-for-world-models/) · [Depth Anything V2](https://depth-anything-v2.github.io/) · [WorldWarp](https://huggingface.co/imsuperkong/worldwarp) · [ONNX Runtime WebGPU](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html) · [Cloudflare reference-image support](https://developers.cloudflare.com/agents/models/ai-sdk/)
+[2D Gaussian Splatting for Geometrically Accurate Radiance Fields](https://arxiv.org/abs/2403.17888) · [Mip-Splatting](https://arxiv.org/abs/2311.16493) · [Genie 3](https://deepmind.google/discover/blog/genie-3-a-new-frontier-for-world-models/) · [Soket EKA-1](https://huggingface.co/soketlabs/EKA-1) · [EKA-1 GGUF](https://huggingface.co/soketlabs/EKA-1-GGUF)
