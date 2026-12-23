@@ -1,0 +1,382 @@
+{
+  "world": {
+    "instruction": "Understand any input language. Return only a JSON object satisfying the schema. No code, explicit nudity or sexualized minors. Translate the requested place into a navigable landscape. Honor explicit weather, time and architecture. Give it a short name, a contrasting hex accent and a compatible fallback landmark. In cues list the requested objects first, then terrain and region. Use the closest physical descriptions in English, even for local terms. Avoid adding unrelated objects. Available landscapes: meadow, savanna, steppe, farmland, rolling hills, tundra, snowfield, moorland, woodland, pine forest, rainforest, cherry forest, valley, lavender field, sunflower field, mountains, alps, canyon, badlands, mesa, fjord, cliffs, karst, highlands, volcanic field, glacial valley, desert, red desert, oasis, salt flats, black sand beach, beach, moon, ice desert, river, delta, lake, lagoon, island, marsh, swamp, mangroves, frozen lake, canal, rapids, rice paddies, tea garden, terraced hills, salt pans, city, village, suburb, old town, industrial district, cyberpunk city, port city, mountain village, desert town, river town, alley. Available structures: tunnel, railway tunnel, road tunnel, underpass, mine shaft, ice tunnel, lava tube, sea cave, culvert, catacombs, cave, covered walkway, suspension bridge, railway bridge, covered bridge, drawbridge, stone bridge, aqueduct, footbridge, truss bridge, flyover, cable stayed bridge, skywalk, bungalow, cottage, log cabin, chalet, townhouse, villa, apartment building, tenement, house, thatched hut, stilt house, beach house, treehouse, haveli, longhouse, houseboat, barn, stable, granary, inn, hostel, hotel, motel, orphanage, school, hospital, fire station, police station, post office, library, university, embassy, prison, warehouse, office building, skyscraper, bank, town hall, courthouse, museum, cinema, opera house, laboratory, data center, parking garage, market, fish market, flower market, food stall, tea stall, bakery, cafe, restaurant, bookshop, pharmacy, grocery store, fruit stand, pottery shop, workshop, tailor shop, shop, lighthouse, watchtower, clock tower, bell tower, water tower, radio tower, control tower, fire lookout, minaret, pagoda, windmill, wind turbine, silo, chimney, obelisk, totem pole, column, crane, drilling rig, transmission tower, mosque, stupa, hindu temple, rocket, launch pad, castle, ruined castle, fortified gate, palace, monastery, church, cathedral, synagogue, bunker, barracks, great wall, factory, steel mill, textile mill, power plant, refinery, brewery, shipyard, hangar, airport, train station, subway station, bus station, tram stop, gas station, dam, greenhouse, solar farm, recycling center, pier, dock, marina, fishing village, harbor, ferry terminal, ghat, stepwell, boathouse, canal lock, watermill, fountain, well, swimming pool, ship, boat, freighter, stadium, amphitheater, circus, tent, gazebo, rotunda, yurt, igloo, arena, stone circle, ruins, sundial, maze, planetarium, ufo, carousel, radar dish, space station, ferris wheel, playground, swing set, skate park, basketball court, football field, tennis court, baseball field, graveyard, memorial, statue, triumphal arch, checkpoint, park, botanical garden, orchard, vineyard, bamboo grove, coconut grove, mushroom forest, crystal cave, rock arch, waterfall, geyser, volcano, glacier, meteorite, skeleton, train, bus, tram, car, truck, airplane, helicopter, hot air balloon, robot, castle in the sky\nJSON schema: {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":48},\"biome\":{\"type\":\"string\",\"enum\":[\"rift\",\"bloom\",\"ember\",\"frost\",\"isles\"]},\"light\":{\"type\":\"string\",\"enum\":[\"day\",\"dusk\",\"night\",\"eclipse\"]},\"weather\":{\"type\":\"string\",\"enum\":[\"clear\",\"rain\",\"snow\",\"mist\"]},\"landmark\":{\"type\":\"string\",\"enum\":[\"ring\",\"gate\",\"dome\",\"spire\",\"pyramid\",\"bridge\",\"tree\"]},\"foliage\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"relief\":{\"type\":\"number\",\"minimum\":0.2,\"maximum\":2},\"accent\":{\"type\":\"string\",\"pattern\":\"^#[0-9a-fA-F]{6}$\"},\"motifs\":{\"minItems\":1,\"maxItems\":5,\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"ring\",\"gate\",\"dome\",\"spire\",\"pyramid\",\"bridge\",\"tree\"]}},\"cues\":{\"maxItems\":6,\"type\":\"array\",\"items\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":64}}},\"required\":[\"name\",\"biome\",\"light\",\"weather\",\"landmark\",\"foliage\",\"relief\",\"accent\",\"motifs\"],\"additionalProperties\":false}",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "biome": {
+          "type": "string",
+          "enum": [
+            "rift",
+            "bloom",
+            "ember",
+            "frost",
+            "isles"
+          ]
+        },
+        "light": {
+          "type": "string",
+          "enum": [
+            "day",
+            "dusk",
+            "night",
+            "eclipse"
+          ]
+        },
+        "weather": {
+          "type": "string",
+          "enum": [
+            "clear",
+            "rain",
+            "snow",
+            "mist"
+          ]
+        },
+        "landmark": {
+          "type": "string",
+          "enum": [
+            "ring",
+            "gate",
+            "dome",
+            "spire",
+            "pyramid",
+            "bridge",
+            "tree"
+          ]
+        },
+        "foliage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "relief": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 2
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "motifs": {
+          "minItems": 1,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "ring",
+              "gate",
+              "dome",
+              "spire",
+              "pyramid",
+              "bridge",
+              "tree"
+            ]
+          }
+        },
+        "cues": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "required": [
+        "name",
+        "biome",
+        "light",
+        "weather",
+        "landmark",
+        "foliage",
+        "relief",
+        "accent",
+        "motifs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "event": {
+    "instruction": "Understand any input language. Return only a JSON object satisfying the schema. No code, explicit nudity or sexualized minors. Apply only requested changes. Use broken true to shatter and false to rebuild. To add a structure prefer asset over spawn.\nJSON schema: {\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"light\":{\"type\":\"string\",\"enum\":[\"day\",\"dusk\",\"night\",\"eclipse\"]},\"weather\":{\"type\":\"string\",\"enum\":[\"clear\",\"rain\",\"snow\",\"mist\"]},\"gravity\":{\"type\":\"string\",\"enum\":[\"reverse\",\"normal\",\"low\"]},\"flood\":{\"type\":\"boolean\"},\"broken\":{\"type\":\"boolean\"},\"asset\":{\"type\":\"string\",\"enum\":[\"tunnel\",\"railway tunnel\",\"road tunnel\",\"underpass\",\"mine shaft\",\"ice tunnel\",\"lava tube\",\"sea cave\",\"culvert\",\"catacombs\",\"cave\",\"covered walkway\",\"suspension bridge\",\"railway bridge\",\"covered bridge\",\"drawbridge\",\"stone bridge\",\"aqueduct\",\"footbridge\",\"truss bridge\",\"flyover\",\"cable stayed bridge\",\"skywalk\",\"bungalow\",\"cottage\",\"log cabin\",\"chalet\",\"townhouse\",\"villa\",\"apartment building\",\"tenement\",\"house\",\"thatched hut\",\"stilt house\",\"beach house\",\"treehouse\",\"haveli\",\"longhouse\",\"houseboat\",\"barn\",\"stable\",\"granary\",\"inn\",\"hostel\",\"hotel\",\"motel\",\"orphanage\",\"school\",\"hospital\",\"fire station\",\"police station\",\"post office\",\"library\",\"university\",\"embassy\",\"prison\",\"warehouse\",\"office building\",\"skyscraper\",\"bank\",\"town hall\",\"courthouse\",\"museum\",\"cinema\",\"opera house\",\"laboratory\",\"data center\",\"parking garage\",\"market\",\"fish market\",\"flower market\",\"food stall\",\"tea stall\",\"bakery\",\"cafe\",\"restaurant\",\"bookshop\",\"pharmacy\",\"grocery store\",\"fruit stand\",\"pottery shop\",\"workshop\",\"tailor shop\",\"shop\",\"lighthouse\",\"watchtower\",\"clock tower\",\"bell tower\",\"water tower\",\"radio tower\",\"control tower\",\"fire lookout\",\"minaret\",\"pagoda\",\"windmill\",\"wind turbine\",\"silo\",\"chimney\",\"obelisk\",\"totem pole\",\"column\",\"crane\",\"drilling rig\",\"transmission tower\",\"mosque\",\"stupa\",\"hindu temple\",\"rocket\",\"launch pad\",\"castle\",\"ruined castle\",\"fortified gate\",\"palace\",\"monastery\",\"church\",\"cathedral\",\"synagogue\",\"bunker\",\"barracks\",\"great wall\",\"factory\",\"steel mill\",\"textile mill\",\"power plant\",\"refinery\",\"brewery\",\"shipyard\",\"hangar\",\"airport\",\"train station\",\"subway station\",\"bus station\",\"tram stop\",\"gas station\",\"dam\",\"greenhouse\",\"solar farm\",\"recycling center\",\"pier\",\"dock\",\"marina\",\"fishing village\",\"harbor\",\"ferry terminal\",\"ghat\",\"stepwell\",\"boathouse\",\"canal lock\",\"watermill\",\"fountain\",\"well\",\"swimming pool\",\"ship\",\"boat\",\"freighter\",\"stadium\",\"amphitheater\",\"circus\",\"tent\",\"gazebo\",\"rotunda\",\"yurt\",\"igloo\",\"arena\",\"stone circle\",\"ruins\",\"sundial\",\"maze\",\"planetarium\",\"ufo\",\"carousel\",\"radar dish\",\"space station\",\"ferris wheel\",\"playground\",\"swing set\",\"skate park\",\"basketball court\",\"football field\",\"tennis court\",\"baseball field\",\"graveyard\",\"memorial\",\"statue\",\"triumphal arch\",\"checkpoint\",\"park\",\"botanical garden\",\"orchard\",\"vineyard\",\"bamboo grove\",\"coconut grove\",\"mushroom forest\",\"crystal cave\",\"rock arch\",\"waterfall\",\"geyser\",\"volcano\",\"glacier\",\"meteorite\",\"skeleton\",\"train\",\"bus\",\"tram\",\"car\",\"truck\",\"airplane\",\"helicopter\",\"hot air balloon\",\"robot\",\"castle in the sky\"]},\"spawn\":{\"type\":\"string\",\"enum\":[\"ring\",\"gate\",\"dome\",\"spire\",\"pyramid\",\"bridge\",\"tree\",\"orb\",\"flock\",\"rock\",\"lantern\"]}},\"additionalProperties\":false}",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "light": {
+          "type": "string",
+          "enum": [
+            "day",
+            "dusk",
+            "night",
+            "eclipse"
+          ]
+        },
+        "weather": {
+          "type": "string",
+          "enum": [
+            "clear",
+            "rain",
+            "snow",
+            "mist"
+          ]
+        },
+        "gravity": {
+          "type": "string",
+          "enum": [
+            "reverse",
+            "normal",
+            "low"
+          ]
+        },
+        "flood": {
+          "type": "boolean"
+        },
+        "broken": {
+          "type": "boolean"
+        },
+        "asset": {
+          "type": "string",
+          "enum": [
+            "tunnel",
+            "railway tunnel",
+            "road tunnel",
+            "underpass",
+            "mine shaft",
+            "ice tunnel",
+            "lava tube",
+            "sea cave",
+            "culvert",
+            "catacombs",
+            "cave",
+            "covered walkway",
+            "suspension bridge",
+            "railway bridge",
+            "covered bridge",
+            "drawbridge",
+            "stone bridge",
+            "aqueduct",
+            "footbridge",
+            "truss bridge",
+            "flyover",
+            "cable stayed bridge",
+            "skywalk",
+            "bungalow",
+            "cottage",
+            "log cabin",
+            "chalet",
+            "townhouse",
+            "villa",
+            "apartment building",
+            "tenement",
+            "house",
+            "thatched hut",
+            "stilt house",
+            "beach house",
+            "treehouse",
+            "haveli",
+            "longhouse",
+            "houseboat",
+            "barn",
+            "stable",
+            "granary",
+            "inn",
+            "hostel",
+            "hotel",
+            "motel",
+            "orphanage",
+            "school",
+            "hospital",
+            "fire station",
+            "police station",
+            "post office",
+            "library",
+            "university",
+            "embassy",
+            "prison",
+            "warehouse",
+            "office building",
+            "skyscraper",
+            "bank",
+            "town hall",
+            "courthouse",
+            "museum",
+            "cinema",
+            "opera house",
+            "laboratory",
+            "data center",
+            "parking garage",
+            "market",
+            "fish market",
+            "flower market",
+            "food stall",
+            "tea stall",
+            "bakery",
+            "cafe",
+            "restaurant",
+            "bookshop",
+            "pharmacy",
+            "grocery store",
+            "fruit stand",
+            "pottery shop",
+            "workshop",
+            "tailor shop",
+            "shop",
+            "lighthouse",
+            "watchtower",
+            "clock tower",
+            "bell tower",
+            "water tower",
+            "radio tower",
+            "control tower",
+            "fire lookout",
+            "minaret",
+            "pagoda",
+            "windmill",
+            "wind turbine",
+            "silo",
+            "chimney",
+            "obelisk",
+            "totem pole",
+            "column",
+            "crane",
+            "drilling rig",
+            "transmission tower",
+            "mosque",
+            "stupa",
+            "hindu temple",
+            "rocket",
+            "launch pad",
+            "castle",
+            "ruined castle",
+            "fortified gate",
+            "palace",
+            "monastery",
+            "church",
+            "cathedral",
+            "synagogue",
+            "bunker",
+            "barracks",
+            "great wall",
+            "factory",
+            "steel mill",
+            "textile mill",
+            "power plant",
+            "refinery",
+            "brewery",
+            "shipyard",
+            "hangar",
+            "airport",
+            "train station",
+            "subway station",
+            "bus station",
+            "tram stop",
+            "gas station",
+            "dam",
+            "greenhouse",
+            "solar farm",
+            "recycling center",
+            "pier",
+            "dock",
+            "marina",
+            "fishing village",
+            "harbor",
+            "ferry terminal",
+            "ghat",
+            "stepwell",
+            "boathouse",
+            "canal lock",
+            "watermill",
+            "fountain",
+            "well",
+            "swimming pool",
+            "ship",
+            "boat",
+            "freighter",
+            "stadium",
+            "amphitheater",
+            "circus",
+            "tent",
+            "gazebo",
+            "rotunda",
+            "yurt",
+            "igloo",
+            "arena",
+            "stone circle",
+            "ruins",
+            "sundial",
+            "maze",
+            "planetarium",
+            "ufo",
+            "carousel",
+            "radar dish",
+            "space station",
+            "ferris wheel",
+            "playground",
+            "swing set",
+            "skate park",
+            "basketball court",
+            "football field",
+            "tennis court",
+            "baseball field",
+            "graveyard",
+            "memorial",
+            "statue",
+            "triumphal arch",
+            "checkpoint",
+            "park",
+            "botanical garden",
+            "orchard",
+            "vineyard",
+            "bamboo grove",
+            "coconut grove",
+            "mushroom forest",
+            "crystal cave",
+            "rock arch",
+            "waterfall",
+            "geyser",
+            "volcano",
+            "glacier",
+            "meteorite",
+            "skeleton",
+            "train",
+            "bus",
+            "tram",
+            "car",
+            "truck",
+            "airplane",
+            "helicopter",
+            "hot air balloon",
+            "robot",
+            "castle in the sky"
+          ]
+        },
+        "spawn": {
+          "type": "string",
+          "enum": [
+            "ring",
+            "gate",
+            "dome",
+            "spire",
+            "pyramid",
+            "bridge",
+            "tree",
+            "orb",
+            "flock",
+            "rock",
+            "lantern"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

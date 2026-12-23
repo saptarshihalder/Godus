@@ -1,0 +1,6 @@
+torch==2.8.0
+transformers==4.57.6
+huggingface-hub>=0.36,<1
+sentencepiece
+jsonschema>=4.21,<5
+accelerate>=1.0,<2

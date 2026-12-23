@@ -2,7 +2,7 @@
 
 A WebGPU experiment in creating explorable worlds on a student budget. Walk past a landmark, change the weather or gravity in words, fly through a floating ring, and return to the same saved landscape.
 
-[Plan a world with EKA-1 in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/EKA-1.ipynb) · [Download the GPU notebook for Kaggle](research/EKA-1.ipynb) · [Architecture and measurements](research/REPORT.md)
+[Connect EKA-1 directly](research/HOSTING.md) · [Plan a world with EKA-1 in Colab](https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/EKA-1.ipynb) · [Download the GPU notebook for Kaggle](research/EKA-1.ipynb) · [Architecture and measurements](research/REPORT.md)
 
 [Walk through a Chinsurah-inspired tunnel](https://godus-preview.superficial-link.workers.dev/?scene=chinsurah) · [Walk through Golden Meadow](https://godus-preview.superficial-link.workers.dev/?scene=meadow) · [Visit Kala Bazaar](https://godus-preview.superficial-link.workers.dev/?scene=bazaar) · [Choose your own world](https://godus-preview.superficial-link.workers.dev/)
 
@@ -58,7 +58,15 @@ Open the printed URL. Pick **Explore world** or try *a snow-covered pyramid in t
 
 **Local mode** runs without an account. **Scan** stores up to 64 camera views in IndexedDB on this device. Recognized edits run locally. If the optional EKA-1 Director is configured, it receives custom prompts and any edits the local parser cannot resolve. Choose **Play locally now** during verification or wait up to 14 seconds for automatic fallback. The app sends no camera views to a model.
 
-## Use EKA-1 without a hosted server
+## Connect directly to EKA-1
+
+For Hugging Face, [deploy the supplied ZeroGPU Space](research/HOSTING.md#hugging-face-zerogpu). Follow **Play Godus with this Space** in the Space and select **Connect for this tab**. Prompts go from the browser straight to your Space. The EKA-1 model card alone does not provide an inference endpoint.
+
+### Private computer option
+
+Run `uv run scripts/eka.py` on a computer with Git, a C++ compiler, at least 25 GB free disk and enough memory for a 20.3 GB model. Open the private link and select **Connect for this tab**. Use the regular prompt box to create worlds or edit them. The Cloudflare Worker relays requests to this computer until you disconnect. The [hosting guide](research/HOSTING.md) covers both private pairing and direct Hugging Face inference.
+
+## Create a plan in a notebook
 
 Open the [Soket EKA-1 notebook](research/EKA-1.ipynb) with a GPU and internet access. It builds the official patched llama.cpp, verifies the 20.3 GB Q5_K_M weights, and listens only on the notebook machine. Allow at least 25 GB free disk. A 24 GB GPU or larger is preferable. Smaller GPUs may spill into system RAM or run out of memory. Free notebook capacity varies.
 
@@ -113,9 +121,9 @@ GitHub Actions runs tests on push. The manual deployment workflow uses the produ
 | POST /api/world | Prompt to validated world design |
 | POST /api/event | Prompt and design to a restricted set of edits |
 
-Requests use same-origin JSON and visitor tickets. Generated text can only supply schema-checked data. State stays in IndexedDB. The Worker stores a daily budget counter, pseudonymous IP identifier and short-lived ticket per visitor. No provider credential is shipped to the client. EKA-1 is the sole inference backend.
+Shared Director requests use same-origin JSON and visitor tickets. The private pairing routes under `/api/eka/` use separate per-session credentials. Generated text can only supply schema-checked data. State stays in IndexedDB. The Worker stores a daily budget counter, pseudonymous IP identifier and short-lived ticket per visitor. No provider credential is shipped to the client. EKA-1 is the sole inference backend.
 
-Each Director attempt reserves 65 internal units before inference. Daily limits of 960 per visitor and 9,000 globally cap the number of attempts at 14 and 138 respectively. Configure separate billing limits on the inference host.
+Each shared Director attempt reserves 65 internal units before inference. Daily limits of 960 per visitor and 9,000 globally cap the number of attempts at 14 and 138 respectively. Configure separate billing limits on the inference host.
 
 ## Credits
 

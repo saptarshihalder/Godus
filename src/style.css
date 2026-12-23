@@ -640,3 +640,19 @@ h2 {
     transition: none;
   }
 }
+
+#connection {
+  position: absolute;
+  left: var(--x);
+  top: calc(78px + env(safe-area-inset-top));
+  z-index: 2;
+}
+#connection button {
+  height: 34px;
+  color: #e5ffbc;
+  background: #10271ac9;
+}
+#content p + button,
+#content br + button {
+  margin-top: 18px;
+}

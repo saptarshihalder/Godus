@@ -25,7 +25,7 @@ import {
 } from 'lucide'
 import { featured, makeWorld, offlineDesign, parseEdit, type World } from './model'
 import { list, remove } from './storage'
-import { detect, plan, direct } from './api'
+import { detect, plan, direct, paired, pair, unpair, planningTimeout, connectSpace, space } from './api'
 import type { Game } from './world/runtime'
 
 const icons = {
@@ -234,14 +234,14 @@ $('composer').onsubmit = async (e) => {
   }
   if (!game) {
     await enter(async (signal) => {
-      if (await online) {
+      if (paired() || (await online)) {
         try {
           const local = new AbortController()
           $('localNow').hidden = false
           $('localNow').onclick = () => local.abort()
-          const timeout = AbortSignal.timeout(14000)
+          const timeout = AbortSignal.timeout(planningTimeout())
           const done = AbortSignal.any([signal, local.signal, timeout])
-          $('task').textContent = 'Connecting to EKA-1…'
+          $('task').textContent = paired() ? 'EKA-1 is planning your world…' : 'Connecting to EKA-1…'
           const design = await plan(text, done)
           return compose(makeWorld(text, design, true), design.cues)
         } catch {
@@ -269,7 +269,8 @@ $('composer').onsubmit = async (e) => {
       delete op.spawn
       op.asset = asset
     }
-    if (!Object.keys(op).length && (await online)) {
+    if (!Object.keys(op).length && (paired() || (await online))) {
+      if (paired()) message('EKA-1 is planning this change…')
       try {
         op = await direct(session.world, text, session.events.signal)
       } catch {
@@ -319,9 +320,13 @@ $('help').onclick = async () => {
   $('content').innerHTML =
     '<p><b>Start a world</b><br>Choose a featured scene or describe a new one. Cover art previews each setting. The 3D landscape and splatted tree crowns grow as you explore.</p><p><b>Move</b><br>Drag to look or double click to capture the mouse. Use WASD to walk, Shift to sprint and F to fly. Space rises and Q descends. On touch screens use the joystick and arrows.</p><p><b>Interact</b><br>Press E to throw a stone, or use it near the main landmark to shatter it. Press Enter to type a change. Try “Flood the valley”, “बारिश करो” or “রাত হোক”.</p><p><b>Gaussian detail</b><br>Scan fits splats to visible surfaces in this browser. Overlapping cameras confirm details as you move. Pulse counts the fused surfaces. Toggle Scan again to hide the layer.</p><p><b>My worlds</b><br>Worlds autosave in this browser. Use the arrow to return to the gallery. The pulse icon shows performance.</p>'
   const p = document.createElement('p')
-  p.textContent = (await online)
-    ? 'EKA-1 enabled. The Director receives custom prompts and edits that local commands cannot handle. Scans stay in this browser.'
-    : 'Local mode. Worlds use seed-based terrain, procedural architecture and local commands. The EKA-1 notebook can also create a playable world link.'
+  p.textContent = space()
+    ? 'EKA-1 via Hugging Face · ' + space()
+    : paired()
+      ? 'Paired with a private EKA-1 host. The host can read custom prompts and unrecognized edits.'
+      : (await online)
+        ? 'EKA-1 enabled. The Director receives custom prompts and edits that local commands cannot handle. Scans stay in this browser.'
+        : 'Local mode. Worlds use seed-based terrain, procedural architecture and local commands. The EKA-1 notebook can also create a playable world link.'
   const link = document.createElement('a')
   link.href =
     'https://colab.research.google.com/github/saptarshihalder/Godus/blob/main/research/EKA-1.ipynb'
@@ -329,7 +334,14 @@ $('help').onclick = async () => {
   link.rel = 'noopener noreferrer'
   link.target = '_blank'
   link.style.color = 'inherit'
-  $('content').append(p, link)
+  const setup = document.createElement('a')
+  setup.href = 'https://github.com/saptarshihalder/Godus/blob/main/research/HOSTING.md'
+  setup.textContent = 'Connect your own EKA-1'
+  setup.rel = link.rel
+  setup.target = link.target
+  setup.style.color = 'inherit'
+  $('content').append(p, setup, document.createElement('br'), link)
+  if (paired()) $('content').append(document.createElement('br'), disconnectButton())
 }
 async function library() {
   const root = $('content')
@@ -413,7 +425,58 @@ $('audio').onclick = async () => {
 // Reproducible, playable views use the normal world and edit pipeline.
 // Links can only choose a local scene. They never submit prompts or start scans.
 const scene = new URL(location.href).searchParams.get('scene')
-if (location.hash.startsWith('#plan=')) {
+function disconnectButton() {
+  const button = document.createElement('button')
+  button.className = 'pill'
+  button.textContent = 'Disconnect EKA-1'
+  button.onclick = () => {
+    unpair()
+    $('connection').hidden = true
+    panel.close()
+    message('EKA-1 disconnected')
+  }
+  return button
+}
+
+const hf = location.hash.startsWith('#hf=')
+if (hf || location.hash.startsWith('#eka=')) {
+  const key = location.hash.slice(hf ? 4 : 5)
+  history.replaceState(history.state, '', location.pathname + location.search)
+  modal(hf ? 'EKA-1 on Hugging Face' : 'Connect to EKA-1')
+  const info = document.createElement('p')
+  info.textContent = hf
+    ? 'Connect only to a Space you trust. Your browser will send world prompts and unrecognized edits directly to ' +
+      key.slice(0, 80) +
+      '. Scans stay on this device. Reload to disconnect.'
+    : 'Connect only if you started this host or trust its owner. It receives your world prompts and unrecognized edits through Cloudflare. Scans stay on your device. Reload to disconnect.'
+  const connect = document.createElement('button')
+  connect.className = 'primary'
+  connect.textContent = 'Connect for this tab'
+  connect.onclick = async () => {
+    connect.disabled = true
+    try {
+      connect.textContent = 'Connecting…'
+      if (hf) await connectSpace(key)
+      else await pair(key)
+      if (!panel.open || !connect.isConnected) {
+        unpair()
+        return
+      }
+      panel.close()
+      const indicator = $('connection')
+      indicator.replaceChildren(disconnectButton())
+      indicator.hidden = false
+      message('EKA-1 connected · Describe a world')
+    } catch {
+      connect.textContent = 'Try again'
+      info.textContent = hf
+        ? 'The Space may be asleep or unavailable. Check its status on Hugging Face.'
+        : 'Could not reach your EKA-1 host. Check that it is running and open the latest pairing link.'
+      connect.disabled = false
+    }
+  }
+  $('content').append(info, connect)
+} else if (location.hash.startsWith('#plan=')) {
   const imported = fromPlan(location.hash)
   history.replaceState(history.state, '', location.pathname + location.search)
   if (imported) void enter(async () => imported)

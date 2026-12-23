@@ -74,6 +74,10 @@ export async function direct(
       choices: z.array(z.object({ message: z.object({ content: z.string().max(8192) }) })).min(1),
     })
     .parse(await response.json())
-  const result = JSON.parse(envelope.choices[0].message.content)
+  return validateAnswer(kind, envelope.choices[0].message.content)
+}
+
+export function validateAnswer(kind: 'world' | 'event', content: unknown) {
+  const result = JSON.parse(z.string().max(8192).parse(content))
   return (kind === 'world' ? plannedLayout.strict() : operation).parse(result)
 }

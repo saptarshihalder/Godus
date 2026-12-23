@@ -4,12 +4,25 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   "assets": { "directory": "./dist", "binding": "ASSETS" },
-  "durable_objects": { "bindings": [{ "name": "BUDGET", "class_name": "Budget" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Budget"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BUDGET", "class_name": "Budget" },
+      { "name": "EKA_SESSIONS", "class_name": "EkaSession" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Budget"] },
+    { "tag": "v2", "new_sqlite_classes": ["EkaSession"] },
+  ],
   "env": {
     "preview": {
       "name": "godus-preview",
-      "durable_objects": { "bindings": [{ "name": "BUDGET", "class_name": "Budget" }] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "BUDGET", "class_name": "Budget" },
+          { "name": "EKA_SESSIONS", "class_name": "EkaSession" },
+        ],
+      },
     },
   },
 }

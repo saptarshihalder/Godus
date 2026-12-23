@@ -364,3 +364,62 @@ test('an imported notebook plan starts locally without initiating cloud inferenc
   expect(new URL(page.url()).hash).toBe('')
   expect(calls).toEqual([])
 })
+
+test('private EKA-1 pairing requires a click and expires on reload', async ({ page }) => {
+  const key = '1'.repeat(64)
+  const calls: string[] = []
+  await page.route('**/api/eka/**', (route) => {
+    const req = route.request()
+    expect(req.headers().authorization).toBe('Bearer ' + key)
+    calls.push(new URL(req.url()).pathname)
+    return route.fulfill({ json: { connected: true } })
+  })
+  await page.goto('/#eka=' + key)
+  await expect(page.getByRole('button', { name: 'Connect for this tab' })).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('')
+  expect(calls).toEqual([])
+  await page.getByRole('button', { name: 'Connect for this tab' }).click()
+  await expect(page.locator('#connection')).toBeVisible()
+  expect(calls).toEqual(['/api/eka/ready'])
+  await page.reload()
+  await expect(page.locator('#connection')).toBeHidden()
+  expect(calls).toHaveLength(1)
+})
+
+test('direct Hugging Face pairing checks the Space and uses its world plan', async ({ page }) => {
+  const requests: string[] = []
+  const headers = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'content-type',
+    'access-control-allow-methods': 'POST,GET,OPTIONS',
+  }
+  await page.route('https://sample-godus.hf.space/**', (route) => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const path = new URL(req.url()).pathname
+    requests.push(path)
+    expect(req.headers().authorization).toBeUndefined()
+    if (path === '/gradio_api/info')
+      return route.fulfill({ headers, json: { named_endpoints: { '/plan': {} } } })
+    if (path === '/gradio_api/call/plan') return route.fulfill({ headers, json: { event_id: 'id' } })
+    return route.fulfill({
+      headers,
+      contentType: 'text/event-stream',
+      body:
+        'event: complete\ndata: ' +
+        JSON.stringify([
+          JSON.stringify({ ...featured[0].design, name: 'EKA wetland', cues: ['lighthouse', 'delta'] }),
+        ]) +
+        '\n\n',
+    })
+  })
+  await page.goto('/#hf=sample-godus.hf.space')
+  await expect(page.locator('#panel')).toContainText('sample-godus.hf.space')
+  expect(requests).toEqual([])
+  await page.getByRole('button', { name: 'Connect for this tab' }).click()
+  await expect(page.locator('#connection')).toBeVisible()
+  await page.locator('#prompt').fill('Unfamiliar shore')
+  await page.locator('#send').click()
+  await expect(page.locator('#worldName')).toHaveText('EKA wetland')
+  expect(requests).toEqual(['/gradio_api/info', '/gradio_api/call/plan', '/gradio_api/call/plan/id'])
+})

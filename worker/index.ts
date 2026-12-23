@@ -2,8 +2,11 @@ import { DurableObject } from 'cloudflare:workers'
 import { z } from 'zod'
 import { direct, endpoint, type EkaConfig } from './eka'
 import { charge } from './quota'
+import { paired, type EkaSession } from './pair'
+export { EkaSession } from './pair'
 
 interface Env extends EkaConfig {
+  EKA_SESSIONS: DurableObjectNamespace<EkaSession>
   BUDGET: DurableObjectNamespace<Budget>
   TURNSTILE_SECRET?: string
   TURNSTILE_SITE?: string
@@ -63,6 +66,7 @@ export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url),
       kind = url.pathname.split('/').at(-1)!
+    if (url.pathname.startsWith('/api/eka/')) return paired(request, env.EKA_SESSIONS)
     const live = !!(endpoint(env) && env.TURNSTILE_SECRET && env.TURNSTILE_SITE)
     if (url.pathname === '/api/config')
       return json({
